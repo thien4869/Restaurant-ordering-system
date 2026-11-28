@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+ <head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width,initial-scale=1" name="viewport"/>
+  <title>
+   NutriBite | Checkout
+  </title>
+  <link href="../../assets/css/style.css" rel="stylesheet"/>
+  <link href="../../assets/css/group11.css" rel="stylesheet"/>
+ </head>
+ <body data-page="checkout">
+  <header class="site-header">
+   <a class="brand-logo" href="../menu/menu.html">
+    Nutri
+    <span>
+     Bite
+    </span>
+   </a>
+   <nav aria-label="Main navigation" class="nav-pill">
+    <a class="" href="../menu/menu.html">
+     Home
+    </a>
+    <a class="" href="../menu/menu.html">
+     Menu
+    </a>
+    <a class="active" href="../cart/cart.html">
+     Cart
+    </a>
+    <a class="" href="../orders/history.html">
+     Orders
+    </a>
+    <a class="" href="../../admin/dishes/manage_dishes.html">
+     Admin
+    </a>
+   </nav>
+   <div class="header-actions">
+    <a class="btn-soft" href="../account/profile.html" id="accountLink">
+     Account
+    </a>
+    <a class="cart-pill" href="../cart/cart.html" id="cartBadge">
+     0 items
+    </a>
+   </div>
+  </header>
+  <main class="container" id="workspace">
+   <div class="web-heading">
+    <div class="eyebrow">
+     NUTRIBITE
+    </div>
+    <h1 class="page-title">
+     Checkout
+    </h1>
+    <p>
+     Delivery details and payment method.
+    </p>
+   </div>
+   <div class="web-split">
+    <section class="web-card">
+     <h2>
+      Delivery information
+     </h2>
+     <form class="web-form" id="checkoutForm">
+      <label class="web-field">
+       Recipient name
+       <input class="form-control" name="recipient" required="" type="text"/>
+      </label>
+      <label class="web-field">
+       Phone
+       <input class="form-control" name="phone" required="" type="tel"/>
+      </label>
+      <label class="web-field">
+       Delivery method
+       <select class="form-control" name="delivery">
+        <option value="STANDARD">
+         Standard delivery
+        </option>
+        <option value="EXPRESS">
+         Express delivery
+        </option>
+        <option value="PICKUP">
+         Pick up at restaurant
+        </option>
+       </select>
+      </label>
+      <div class="web-form" id="addressFields">
+       <label class="web-field">
+        Province / City
+        <input class="form-control" name="province" required="" type="text"/>
+       </label>
+       <label class="web-field">
+        District
+        <input class="form-control" name="district" required="" type="text"/>
+       </label>
+       <label class="web-field">
+        Ward
+        <input class="form-control" name="ward" required="" type="text"/>
+       </label>
+       <label class="web-field">
+        Street address
+        <input class="form-control" name="street" required="" type="text"/>
+       </label>
+      </div>
+      <label class="web-field">
+       Order note (optional)
+       <textarea class="form-control" name="note" rows="3"></textarea>
+      </label>
+      <h2>
+       Payment method
+      </h2>
+      <label class="web-choice">
+       <input checked="" name="payment" type="radio" value="CASH"/>
+       Cash on delivery / pickup
+      </label>
+      <label class="web-choice">
+       <input name="payment" type="radio" value="ONLINE"/>
+       Online payment (simulation)
+      </label>
+      <label class="web-field" hidden="" id="simulationField">
+       Simulated payment result
+       <select class="form-control" name="simulation">
+        <option value="success">
+         Success
+        </option>
+        <option value="failed">
+         Failure
+        </option>
+       </select>
+      </label>
+      <div class="web-message" id="formMessage" role="alert">
+      </div>
+      <button class="btn-orange-lg" type="submit">
+       Place order
+      </button>
+     </form>
+    </section>
+    <aside class="web-card summary" id="checkoutSummary">
+    </aside>
+   </div>
+  </main>
+  <footer class="web-footer">
+   NutriBite · Group 11 · Frontend prototype / demo data
+  </footer>
+  <div class="toast" id="toast" role="status">
+  </div>
+  <script src="../../assets/js/app.js">
+  </script>
+  <script src="../../assets/js/group11.js">
+  </script>
+ </body>
+</html>

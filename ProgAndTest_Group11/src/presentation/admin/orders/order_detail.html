@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+ <head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width,initial-scale=1" name="viewport"/>
+  <title>
+   NutriBite | Manage order
+  </title>
+  <link href="../../assets/css/style.css" rel="stylesheet"/>
+  <link href="../../assets/css/group11.css" rel="stylesheet"/>
+ </head>
+ <body data-page="order_detail">
+  <header class="admin-topbar">
+   <div>
+    <a class="brand-logo" href="../../customer/menu/menu.html">
+     Nutri
+     <span>
+      Bite
+     </span>
+    </a>
+    <span class="brand-sub">
+     Admin
+    </span>
+   </div>
+   <div class="admin-topbar-right">
+    <a class="btn-soft" href="../../customer/menu/menu.html">
+     Customer Menu
+    </a>
+    <span class="admin-avatar" id="headerAvatar">
+     A
+    </span>
+   </div>
+  </header>
+  <div class="admin-layout">
+   <aside class="admin-sidebar">
+    <nav class="sidebar-nav">
+     <a class="sidebar-link" href="../dishes/manage_dishes.html">
+      Menu
+     </a>
+     <a class="sidebar-link active" href="../orders/manage_orders.html">
+      Orders
+     </a>
+     <a class="sidebar-link" href="../users/manage_users.html">
+      Users
+     </a>
+    </nav>
+    <button class="sidebar-logout" onclick="logout()">
+     Logout
+    </button>
+   </aside>
+   <main class="admin-main" id="workspace">
+    <a class="back-link" href="manage_orders.html">
+     &lt; Back to orders
+    </a>
+    <div id="orderMount">
+    </div>
+   </main>
+  </div>
+  <footer class="web-footer">
+   NutriBite · Group 11 · Frontend prototype / demo data
+  </footer>
+  <div class="toast" id="toast" role="status">
+  </div>
+  <script src="../../assets/js/app.js">
+  </script>
+  <script src="../../assets/js/group11.js">
+  </script>
+ </body>
+</html>

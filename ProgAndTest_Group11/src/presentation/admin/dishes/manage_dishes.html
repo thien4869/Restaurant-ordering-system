@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NutriBite Admin – Manage Dishes (Figures 5–8)</title>
+  <link rel="stylesheet" href="../../assets/css/style.css" />
+</head>
+<body>
+  <header class="admin-topbar">
+    <div>
+      <a class="brand-logo" href="../../customer/menu/menu.html">Nutri<span>Bite</span></a>
+      <span class="brand-sub">Admin</span>
+    </div>
+    <div class="admin-topbar-right">
+      <button type="button" class="btn-soft" onclick="handleResetSeed()">Reset 26 Seed Dishes</button>
+      <a href="../../customer/menu/menu.html" class="btn-soft" style="background:#FFF2E6; color:#EA6A12;">Customer Menu &rarr;</a>
+      <select id="roleSwitcher" hidden aria-hidden="true"><option value="guest">Guest</option><option value="customer">Customer</option><option value="admin">Admin</option></select>
+      <div id="headerAvatar" class="admin-avatar" title="Administrator">A</div>
+    </div>
+  </header>
+
+  <div class="admin-layout">
+    <!-- Sidebar: ONLY Menu, Orders, Users per CONVENTIONS.md A.8 -->
+    <aside class="admin-sidebar">
+      <nav class="sidebar-nav" aria-label="Admin navigation">
+        <a class="sidebar-link active" href="manage_dishes.html">Menu</a>
+        <a class="sidebar-link" href="../orders/manage_orders.html">Orders</a>
+        <a class="sidebar-link" href="../users/manage_users.html">Users</a>
+      </nav>
+      <a class="sidebar-logout" href="../../customer/menu/menu.html" onclick="setRole('guest')">Logout</a>
+    </aside>
+
+    <main class="admin-main" id="adminMain"></main>
+  </div>
+
+  <!-- INTERFACE 4 & 5: ADD NEW DISH / UPDATE DISH MODAL (Figures 6 & 7) -->
+  <div id="dishFormModal" class="modal-backdrop" role="dialog" aria-modal="true" onclick="if(event.target===this) closeFormModal()">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 class="modal-title" id="formModalTitle">Add New Dish</h2>
+        <button class="modal-close" type="button" onclick="closeFormModal()">&times;</button>
+      </div>
+
+      <div id="formErrors" class="form-errors"></div>
+
+      <form id="dishForm" novalidate>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" id="dishIdLabel" for="fCode">Dish ID *</label>
+            <input type="text" id="fCode" class="form-control" placeholder="e.g. MN27" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="fCategory">Category *</label>
+            <select id="fCategory" class="form-control"></select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="fName">Dish Name *</label>
+          <input type="text" id="fName" class="form-control" placeholder="Enter dish name" />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="fPrice">Price (VND) *</label>
+            <input type="text" id="fPrice" class="form-control" placeholder="0" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="fDiscount">Discount (%)</label>
+            <input type="text" id="fDiscount" class="form-control" value="0" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <span class="form-label">Status *</span>
+          <div class="radio-row">
+            <label><input type="radio" name="fStatus" value="AVAILABLE" checked /> Available</label>
+            <label><input type="radio" name="fStatus" value="SOLD_OUT" /> Sold Out</label>
+            <label><input type="radio" name="fStatus" value="DISCONTINUED" /> Discontinued</label>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="fImage">Image</label>
+          <input type="file" id="fImage" class="form-control" style="padding-top:9px;" accept=".jpg,.jpeg,.png" />
+          <div class="form-hint">JPG/PNG format (max 2MB)</div>
+          <div id="imgPreviewRow" class="img-preview-row">
+            <img id="imgPreviewThumb" src="" alt="Preview" />
+            <span id="imgPreviewName" style="font-size:13px; color:#5C534B;"></span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="fShortDesc">Short Description</label>
+          <input type="text" id="fShortDesc" class="form-control" placeholder="Enter a short description" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="fFullDesc">Full Description</label>
+          <textarea id="fFullDesc" class="form-control" placeholder="Enter a full description"></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-outline" onclick="closeFormModal()">Cancel</button>
+          <button type="submit" class="btn-brown" id="formSubmitBtn" style="height:48px; border-radius:12px;">Add Dish</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- INTERFACE 6: DELETE CONFIRMATION MODAL (Figure 8) -->
+  <div id="deleteModal" class="modal-backdrop" role="dialog" aria-modal="true" onclick="if(event.target===this) closeDeleteModal()">
+    <div class="modal-box modal-sm">
+      <div class="modal-head" style="margin-bottom:12px;">
+        <h2 class="modal-title" id="delTitle" style="font-size:21px; display:flex; align-items:center; gap:8px;">
+          <span style="color:#F59E0B;">&#9888;</span> Delete dish?
+        </h2>
+        <button class="modal-close" type="button" onclick="closeDeleteModal()">&times;</button>
+      </div>
+      <p id="delBody" style="font-size:15px; margin-bottom:14px; color:#2F2924;"></p>
+      <p style="font-size:13px; color:#5C534B; margin-bottom:22px; line-height:1.6;">
+        <strong>Note:</strong> A dish that already appears in past orders will be set to <strong>Discontinued</strong> (hidden from the menu) instead of being permanently deleted.
+      </p>
+      <div class="modal-footer">
+        <button type="button" class="btn-outline" onclick="closeDeleteModal()">Cancel</button>
+        <button type="button" class="btn-danger" onclick="confirmDelete()">Confirm Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="../../assets/js/app.js"></script>
+  <script>
+    const PAGE_SIZE = 20;
+    const IMG_BASE = "../../assets/img/";
+    const adminState = { keyword: "", categoryId: "", status: "", page: 1 };
+    let editingCode = null;
+    let deletingCode = null;
+    let pendingImageDataUrl = null;
+
+    // Populate modal category dropdown
+    const fCat = document.getElementById("fCategory");
+    fCat.innerHTML = `<option value="">Select category</option>` +
+      CATEGORIES.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
+
+    function renderAdminShell() {
+      syncHeaderRoleUI();
+      const main = document.getElementById("adminMain");
+      const role = getRole();
+
+      // Admin Authorization Guard (mirrors Tv3AuthRoleAdapter.h & TC-MENU-34)
+      if (role !== "admin") {
+        const msg = role === "guest"
+          ? "Please log in as an administrator to manage dishes."
+          : "Access denied. Only administrators can manage dishes.";
+        main.innerHTML = `
+          <section class="access-card">
+            <h2>Administrator Access Required</h2>
+            <p>${escapeHtml(msg)}</p>
+            <div class="access-actions">
+              <button type="button" class="btn-brown" onclick="switchToAdmin()">Log in as Admin</button>
+              <a href="../../customer/menu/menu.html" class="btn-outline" style="display:inline-flex; align-items:center; padding:0 20px;">Back to Customer Menu</a>
+            </div>
+          </section>`;
+        return;
+      }
+
+      // Render Interface 3 (Figure 5)
+      if (!document.getElementById("dishTableBody")) {
+        main.innerHTML = `
+          <div class="admin-header-row">
+            <div>
+              <div class="breadcrumb">Admin / Menu Management</div>
+              <h1 class="page-title" style="margin-bottom:4px;">All Dishes</h1>
+              <div class="admin-sub">View, add, update, and delete dishes on the restaurant menu</div>
+            </div>
+            <button type="button" class="btn-brown" onclick="openAddModal()">+ Add New Dish</button>
+          </div>
+
+          <section class="kpi-grid" id="kpiGrid"></section>
+
+          <section class="table-card">
+            <div class="table-controls">
+              <input type="text" id="adminSearch" class="admin-input" placeholder="Search by Dish ID or name..." />
+              <select id="adminCatFilter" class="admin-select">
+                <option value="">Category: All</option>
+                ${CATEGORIES.map(c => `<option value="${c.id}">Category: ${escapeHtml(c.name)}</option>`).join("")}
+              </select>
+            </div>
+
+            <div class="status-pills" id="statusPills"></div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>DISH ID</th>
+                    <th>DISH NAME</th>
+                    <th>CATEGORY</th>
+                    <th>PRICE</th>
+                    <th>DISCOUNT</th>
+                    <th>VIEWS / ORDERED</th>
+                    <th>STATUS</th>
+                    <th>ACTION</th>
+                  </tr>
+                </thead>
+                <tbody id="dishTableBody"></tbody>
+              </table>
+            </div>
+
+            <div id="adminEmpty" class="empty-state" style="display:none; margin-top:16px;">No matching results were found.</div>
+            <nav id="adminPagination" class="pagination" style="justify-content:flex-end; margin-top:20px;"></nav>
+          </section>`;
+
+        document.getElementById("adminSearch").addEventListener("input", e => {
+          adminState.keyword = e.target.value;
+          adminState.page = 1;
+          renderAdminTable();
+        });
+        document.getElementById("adminCatFilter").addEventListener("change", e => {
+          adminState.categoryId = e.target.value;
+          adminState.page = 1;
+          renderAdminTable();
+        });
+      }
+      renderAdminTable();
+    }
+
+    function renderAdminTable() {
+      const all = loadDishes();
+      const counts = {
+        total: all.length,
+        available: all.filter(d => d.status === "AVAILABLE").length,
+        soldOut: all.filter(d => d.status === "SOLD_OUT").length,
+        discontinued: all.filter(d => d.status === "DISCONTINUED").length
+      };
+
+      document.getElementById("kpiGrid").innerHTML = `
+        <div class="kpi-card"><div class="kpi-label">Total Dishes</div><div class="kpi-value">${counts.total}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Available</div><div class="kpi-value">${counts.available}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Sold Out</div><div class="kpi-value">${counts.soldOut}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Discontinued</div><div class="kpi-value">${counts.discontinued}</div></div>`;
+
+      document.getElementById("statusPills").innerHTML = `
+        <button type="button" class="status-pill ${adminState.status === "" ? "active" : ""}" onclick="setStatusFilter('')">All ${counts.total}</button>
+        <button type="button" class="status-pill ${adminState.status === "AVAILABLE" ? "active" : ""}" onclick="setStatusFilter('AVAILABLE')">Available ${counts.available}</button>
+        <button type="button" class="status-pill ${adminState.status === "SOLD_OUT" ? "active" : ""}" onclick="setStatusFilter('SOLD_OUT')">Sold Out ${counts.soldOut}</button>
+        <button type="button" class="status-pill ${adminState.status === "DISCONTINUED" ? "active" : ""}" onclick="setStatusFilter('DISCONTINUED')">Discontinued ${counts.discontinued}</button>`;
+
+      // Admin list sorted ascending by Dish ID (mirrors MenuService::manageDishes)
+      let filtered = all.slice().sort((a, b) => compareCode(a.code, b.code));
+      if (adminState.keyword) {
+        const kw = normalizeText(adminState.keyword);
+        filtered = filtered.filter(d =>
+          normalizeText(d.code).includes(kw) || normalizeText(d.name).includes(kw)
+        );
+      }
+      if (adminState.categoryId) {
+        filtered = filtered.filter(d => Number(d.category_id) === Number(adminState.categoryId));
+      }
+      if (adminState.status) {
+        filtered = filtered.filter(d => d.status === adminState.status);
+      }
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      if (adminState.page > totalPages) adminState.page = totalPages;
+      const rows = filtered.slice((adminState.page - 1) * PAGE_SIZE, adminState.page * PAGE_SIZE);
+
+      const tbody = document.getElementById("dishTableBody");
+      const empty = document.getElementById("adminEmpty");
+
+      if (rows.length === 0) {
+        tbody.innerHTML = "";
+        empty.style.display = "block";
+      } else {
+        empty.style.display = "none";
+        tbody.innerHTML = rows.map(d => `
+          <tr>
+            <td><strong>#${escapeHtml(d.code)}</strong></td>
+            <td>${escapeHtml(d.name)}</td>
+            <td>${escapeHtml(categoryName(d.category_id))}</td>
+            <td>${formatVnd(d.price)}</td>
+            <td>${d.discount}%</td>
+            <td>${d.views} / ${d.sold}</td>
+            <td><span class="${statusBadgeClass(d.status)}">${statusLabel(d.status)}</span></td>
+            <td style="white-space:nowrap;">
+              <button type="button" class="action-edit" onclick="openEditModal('${d.code}')">Edit</button>
+              <span style="color:#C7BDB4; margin:0 4px;">|</span>
+              <button type="button" class="action-delete" onclick="openDeleteModal('${d.code}')">Delete</button>
+            </td>
+          </tr>`).join("");
+      }
+
+      let pHtml = `<button type="button" class="page-btn" ${adminState.page <= 1 ? "disabled" : ""} onclick="goAdminPage(${adminState.page - 1})">Prev</button>`;
+      for (let i = 1; i <= totalPages; i++) {
+        pHtml += `<button type="button" class="page-btn ${i === adminState.page ? "active-admin" : ""}" onclick="goAdminPage(${i})">${i}</button>`;
+      }
+      pHtml += `<button type="button" class="page-btn" ${adminState.page >= totalPages ? "disabled" : ""} onclick="goAdminPage(${adminState.page + 1})">Next</button>`;
+      document.getElementById("adminPagination").innerHTML = pHtml;
+    }
+
+    function setStatusFilter(s) { adminState.status = s; adminState.page = 1; renderAdminTable(); }
+    function goAdminPage(p) { adminState.page = p; renderAdminTable(); }
+
+    function switchToAdmin() {
+      location.href = "../../customer/account/login.html?admin=1";
+    }
+
+    function handleResetSeed() {
+      if(getRole()!=="admin" || !confirm("Reset menu demo data?")) return;
+      resetSeedData();
+      adminState.keyword = "";
+      adminState.categoryId = "";
+      adminState.status = "";
+      adminState.page = 1;
+      const s = document.getElementById("adminSearch");
+      const c = document.getElementById("adminCatFilter");
+      if (s) s.value = "";
+      if (c) c.value = "";
+      renderAdminShell();
+      showToast("Reset to 26 seed dishes successfully.");
+    }
+
+    // ---- Interface 4: Add New Dish Modal (Figure 6) ----
+    function openAddModal() {
+      editingCode = null;
+      pendingImageDataUrl = null;
+      document.getElementById("formModalTitle").textContent = "Add New Dish";
+      document.getElementById("formSubmitBtn").textContent = "Add Dish";
+      document.getElementById("dishIdLabel").textContent = "Dish ID *";
+      document.getElementById("dishForm").reset();
+      document.getElementById("fCode").disabled = false;
+      document.getElementById("fDiscount").value = "0";
+      document.getElementById("imgPreviewRow").classList.remove("show");
+      clearFormErrors();
+      document.getElementById("dishFormModal").classList.add("open");
+    }
+
+    // ---- Interface 5: Update Dish Modal (Figure 7) ----
+    function openEditModal(code) {
+      const d = loadDishes().find(x => x.code === code);
+      if (!d) { showToast("Dish not found"); return; }
+      editingCode = d.code;
+      pendingImageDataUrl = null;
+      document.getElementById("formModalTitle").textContent = "Update Dish";
+      document.getElementById("formSubmitBtn").textContent = "Save Dish";
+      document.getElementById("dishIdLabel").textContent = "Dish ID";
+      document.getElementById("fCode").value = `#${d.code} (Cannot be changed)`;
+      document.getElementById("fCode").disabled = true;
+      document.getElementById("fCategory").value = d.category_id;
+      document.getElementById("fName").value = d.name;
+      document.getElementById("fPrice").value = d.price;
+      document.getElementById("fDiscount").value = d.discount;
+      document.querySelector(`input[name="fStatus"][value="${d.status}"]`).checked = true;
+      document.getElementById("fImage").value = "";
+      document.getElementById("fShortDesc").value = d.description || "";
+      document.getElementById("fFullDesc").value = d.detail || "";
+      if (d.image) {
+        document.getElementById("imgPreviewThumb").src = resolveDishImage(d, IMG_BASE, false);
+        document.getElementById("imgPreviewName").textContent = d.image.startsWith("data:") ? "Current uploaded image" : d.image;
+        document.getElementById("imgPreviewRow").classList.add("show");
+      } else {
+        document.getElementById("imgPreviewRow").classList.remove("show");
+      }
+      clearFormErrors();
+      document.getElementById("dishFormModal").classList.add("open");
+    }
+
+    function closeFormModal() {
+      document.getElementById("dishFormModal").classList.remove("open");
+    }
+
+    function clearFormErrors() {
+      const box = document.getElementById("formErrors");
+      box.classList.remove("show");
+      box.innerHTML = "";
+    }
+
+    document.getElementById("fImage").addEventListener("change", e => {
+      const file = e.target.files[0];
+      pendingImageDataUrl = null;
+      if (!file) {
+        document.getElementById("imgPreviewRow").classList.remove("show");
+        return;
+      }
+      const ext = file.name.split(".").pop().toLowerCase();
+      if (["jpg", "jpeg", "png"].includes(ext) && file.size <= 2 * 1024 * 1024) {
+        const reader = new FileReader();
+        reader.onload = ev => {
+          pendingImageDataUrl = ev.target.result;
+          document.getElementById("imgPreviewThumb").src = pendingImageDataUrl;
+          document.getElementById("imgPreviewName").textContent = `${file.name} (${(file.size / 1024).toFixed(0)} KB)`;
+          document.getElementById("imgPreviewRow").classList.add("show");
+        };
+        reader.readAsDataURL(file);
+      }
+    });
+
+    // Validation matching MenuService.cpp::buildAndValidate
+    document.getElementById("dishForm").addEventListener("submit", e => {
+      e.preventDefault();
+      if(getRole()!=="admin") return;
+      const dishes = loadDishes();
+      const errors = [];
+
+      const code = editingCode ? editingCode : document.getElementById("fCode").value.trim().toUpperCase();
+      const name = document.getElementById("fName").value.trim();
+      const catId = document.getElementById("fCategory").value;
+      const priceRaw = document.getElementById("fPrice").value.trim();
+      const discRaw = document.getElementById("fDiscount").value.trim() || "0";
+      const status = document.querySelector('input[name="fStatus"]:checked').value;
+      const shortDesc = document.getElementById("fShortDesc").value.trim();
+      const fullDesc = document.getElementById("fFullDesc").value.trim();
+      const file = document.getElementById("fImage").files[0];
+
+      if (!editingCode) {
+        if (!code) errors.push("Dish ID is required.");
+        else if (!/^[A-Za-z0-9_-]{1,20}$/.test(code)) errors.push("Dish ID may only contain letters, digits, '-' and '_' (max 20 characters).");
+        else if (dishes.some(x => x.code.toUpperCase() === code)) errors.push("Dish ID already exists.");
+      }
+      if (!name) errors.push("Dish name is required.");
+      else if ([...name].length > 150) errors.push("Dish name must not exceed 150 characters.");
+
+      if (!catId) errors.push("Category is required.");
+
+      if (!priceRaw) errors.push("Price is required.");
+      else if (!/^-?\d+(\.\d+)?$/.test(priceRaw)) errors.push("Price must be a whole number.");
+      else if (priceRaw.startsWith("-")) errors.push("Price must not be less than 0.");
+      else if (priceRaw.includes(".")) errors.push("Price must be a whole number.");
+      else if (priceRaw.replace(/^0+/, "").length > 12) errors.push("Price is too large.");
+
+      if (!/^\d+$/.test(discRaw) || Number(discRaw) < 0 || Number(discRaw) > 100) {
+        errors.push("Discount must be a whole number between 0 and 100.");
+      }
+
+      if ([...shortDesc].length > 255) {
+        errors.push("Short description must not exceed 255 characters.");
+      }
+
+      if (file) {
+        const ext = file.name.split(".").pop().toLowerCase();
+        if (!["jpg", "jpeg", "png"].includes(ext)) errors.push("Image must be a JPG or PNG file.");
+        else if (file.size > 2 * 1024 * 1024) errors.push("Image must not exceed 2MB.");
+      }
+
+      if (errors.length > 0) {
+        const box = document.getElementById("formErrors");
+        box.innerHTML = errors.map(m => `<div>&bull; ${escapeHtml(m)}</div>`).join("");
+        box.classList.add("show");
+        return;
+      }
+
+      if (editingCode) {
+        const idx = dishes.findIndex(x => x.code === editingCode);
+        if (idx >= 0) {
+          dishes[idx] = {
+            ...dishes[idx],
+            name,
+            category_id: Number(catId),
+            price: Number(priceRaw),
+            discount: Number(discRaw),
+            status,
+            image: pendingImageDataUrl || dishes[idx].image,
+            description: shortDesc,
+            detail: fullDesc
+            // views & sold preserved automatically
+          };
+          saveDishes(dishes);
+          showToast("Dish updated successfully.");
+        }
+      } else {
+        dishes.push({
+          code,
+          name,
+          category_id: Number(catId),
+          image: pendingImageDataUrl || "",
+          price: Number(priceRaw),
+          discount: Number(discRaw),
+          status,
+          description: shortDesc,
+          detail: fullDesc,
+          views: 0,
+          sold: 0,
+          inOrders: false
+        });
+        saveDishes(dishes);
+        showToast("Dish added successfully.");
+      }
+
+      closeFormModal();
+      renderAdminTable();
+    });
+
+    // ---- Interface 6: Delete Confirmation Modal (Figure 8) ----
+    function openDeleteModal(code) {
+      const d = loadDishes().find(x => x.code === code);
+      if (!d) { showToast("Dish not found"); return; }
+      deletingCode = d.code;
+      document.getElementById("delTitle").innerHTML = `<span style="color:#F59E0B;">&#9888;</span> Delete dish #${escapeHtml(d.code)}?`;
+      document.getElementById("delBody").innerHTML = `Are you sure you want to delete <strong>${escapeHtml(d.name)}</strong>?`;
+      document.getElementById("deleteModal").classList.add("open");
+    }
+
+    function closeDeleteModal() {
+      document.getElementById("deleteModal").classList.remove("open");
+    }
+
+    function confirmDelete() {
+      if(getRole()!=="admin") return;
+      const dishes = loadDishes();
+      const idx = dishes.findIndex(x => x.code === deletingCode);
+      if (idx >= 0) {
+        if (dishes[idx].inOrders) {
+          dishes[idx].status = "DISCONTINUED";
+          saveDishes(dishes);
+          showToast("This dish already appears in orders, so it has been set to Discontinued instead.");
+        } else {
+          const removedCode = dishes[idx].code;
+          dishes.splice(idx, 1);
+          saveDishes(dishes);
+          // Also remove dangling cart reference (mirrors MenuRepository::deleteDish)
+          // Customer carts validate deleted items at checkout.
+          showToast("Dish deleted successfully.");
+        }
+      }
+      closeDeleteModal();
+      renderAdminTable();
+    }
+
+    document.getElementById("roleSwitcher").addEventListener("change", e => {
+      setRole(e.target.value);
+      renderAdminShell();
+    });
+
+    renderAdminShell();
+  </script>
+</body>
+</html>
