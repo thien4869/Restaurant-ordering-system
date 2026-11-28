@@ -198,3 +198,17 @@ target_link_libraries(tv1_app_bridge PUBLIC
 target_link_libraries(restaurant_app PRIVATE
     tv1_app_bridge
 )
+
+# Optional local C++ HTTP API (requires Boost >= 1.75 headers).
+option(GROUP11_BUILD_API "Build the local Menu REST API" OFF)
+if(GROUP11_BUILD_API)
+    find_package(Boost 1.75 REQUIRED)
+    find_package(Threads REQUIRED)
+    add_executable(restaurant_api src/api/MenuApi.cpp)
+    target_compile_definitions(restaurant_api PRIVATE TV1_SOURCE_DIR="${TV1_DIR}")
+    target_link_libraries(restaurant_api PRIVATE tv1_sqlite_adapter Boost::boost Threads::Threads)
+    if(WIN32)
+        target_link_libraries(restaurant_api PRIVATE ws2_32 mswsock)
+    endif()
+    add_test(NAME menu_api_self_test COMMAND restaurant_api --self-test)
+endif()
