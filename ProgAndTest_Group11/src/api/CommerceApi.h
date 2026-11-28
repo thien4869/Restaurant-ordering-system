@@ -137,7 +137,7 @@ class CommerceApi {
             if(!city) throw std::invalid_argument("Unsupported province");
             const auto* area=city->as_object().if_contains(district);
             bool valid=false;
-            if(area) for(const auto& w:area->as_array()) if(w.as_string()==ward) valid=true;
+            if(area) for(const auto& w:area->as_array()) if(std::string(w.as_string())==ward) valid=true;
             if(!valid) throw std::invalid_argument("District or ward does not match province");
             bool inner=province==u8"TP. H\u1ed3 Ch\u00ed Minh" || province==u8"H\u00e0 N\u1ed9i";
             fee=delivery=="STANDARD"?(subtotal>=300000?0:(inner?15000:30000)):(inner?30000:50000);
@@ -202,6 +202,10 @@ public:
                 exec("BEGIN IMMEDIATE");
                 try {
                     auto order=checkout(b,cart(uid,products));
+                    if(const auto* expected=b.if_contains("expected_total")) {
+                        if(!expected->is_int64() || expected->as_int64()!=order.at("total_amount").as_int64())
+                            throw Conflict("Order total changed; calculate again before placing order");
+                    }
                     auto id="ORD-"+randomHex(16); order["order_id"]=id;
                     order["transaction_id"]=nullptr;
                     if(order.at("payment_status").as_string()=="PAID") order["transaction_id"]="SIM-"+randomHex(16);

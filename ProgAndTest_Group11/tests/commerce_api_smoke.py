@@ -77,7 +77,9 @@ def main():
             call("checkout","POST",dict(info,ward="bad"),a,400)
             q=call("checkout/quote","POST",info,a)
             assert q["total_amount"]==252600 and q["shipping_fee"]==15000
-            o=call("checkout","POST",dict(info,total_amount=1),a,201)
+            call("checkout","POST",dict(info,expected_total=1),a,409)
+            assert call("cart",token=a)["total_quantity"]==3
+            o=call("checkout","POST",dict(info,total_amount=1,expected_total=q["total_amount"]),a,201)
             assert o["total_amount"]==252600 and o["payment_status"]=="UNPAID"
             assert call("cart",token=a)["total_quantity"]==0
             call("checkout","POST",info,a,409)

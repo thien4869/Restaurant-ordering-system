@@ -50,17 +50,17 @@
     const card=node('section',undefined,'web-card');
     card.append(node('h2','Your dishes'),message);
     message.textContent='';
+    let busy=false;
     for(const i of c.items) {
       const row=node('section',undefined,'web-card');
       row.append(node('h3',i.name),node('p',money(i.final_price)+' × '+i.quantity+' = '+money(i.line_total)));
       if(!i.available) row.append(node('p','Unavailable — remove before checkout'));
-      let busy=false;
       const mutate=async (method,qty)=>{
         if(busy) return; busy=true;
-        row.querySelectorAll('button').forEach(b=>b.disabled=true);
+        card.querySelectorAll('button').forEach(b=>b.disabled=true);
         try { const data={code:i.code}; if(qty!==undefined)data.quantity=qty;
           const updated=await api('cart/items',method,data); badge(updated); renderCart(updated);
-        } catch(e) { error(e); row.querySelectorAll('button').forEach(b=>b.disabled=false); }
+        } catch(e) { error(e); card.querySelectorAll('button').forEach(b=>b.disabled=false); }
         finally {busy=false;}
       };
       row.append(button('−',()=>mutate('PATCH',i.quantity-1)),button('+',()=>mutate('PATCH',i.quantity+1)),button('Remove',()=>mutate('DELETE')));
@@ -92,14 +92,17 @@
     function updateFields() {
       const pickup=form.elements.delivery.value==='PICKUP';
       document.getElementById('addressFields').hidden=pickup;
+      document.getElementById('addressFields').style.display=pickup?'none':'';
       for(const name of ['province','district','ward','street']) { form.elements[name].required=!pickup; form.elements[name].disabled=pickup; }
-      document.getElementById('simulationField').hidden=form.elements.payment.value!=='ONLINE';
+      const simulated=form.elements.payment.value==='ONLINE';
+      document.getElementById('simulationField').hidden=!simulated;
+      document.getElementById('simulationField').style.display=simulated?'':'none';
     }
     updateFields();
     function summary(q) {
       mount.replaceChildren(node('h2','Order summary'));
-      appendItems(mount,c.items);
-      mount.append(node('p','Subtotal: '+money(c.subtotal)),node('p','Shipping: '+(q?money(q.shipping_fee):'Calculate before ordering')),node('h3','Total: '+(q?money(q.total_amount):'Pending')));
+      appendItems(mount,q?q.items:c.items);
+      mount.append(node('p','Subtotal: '+money(q?q.subtotal:c.subtotal)),node('p','Shipping: '+(q?money(q.shipping_fee):'Calculate before ordering')),node('h3','Total: '+(q?money(q.total_amount):'Pending')));
       if(!c.can_checkout) mount.append(node('p','Cart empty or unavailable.'),link('Return to cart',root+'cart/cart.html'));
     }
     summary(null);
@@ -121,7 +124,7 @@
       try {
         const payload=data(); const q=await api('checkout/quote','POST',payload); summary(q);
         if(!confirm('Place order for '+money(q.total_amount)+'? Online payment is simulated.'))return;
-        const order=await api('checkout','POST',payload);
+        const order=await api('checkout','POST',{...payload,expected_total:q.total_amount});
         location.assign(root+'checkout/order_confirmation.html?code='+encodeURIComponent(order.order_id));
       } catch(e) { output.textContent=e.message; }
       finally {busy=false; submit.disabled=false; quote.disabled=false;}
