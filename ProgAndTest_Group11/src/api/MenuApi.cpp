@@ -123,10 +123,11 @@ static Response web(const Request& req) {
         path=="/src/presentation/customer/checkout/order_confirmation.html" ||
         path=="/src/presentation/customer/orders/history.html" ||
         path=="/src/presentation/customer/orders/order_detail.html";
-    bool html=path==menu || path==detail || accountHtml || commerceHtml;
+    const bool adminHtml=path=="/src/presentation/admin/orders/manage_orders.html" || path=="/src/presentation/admin/orders/order_detail.html";
+    bool html=path==menu || path==detail || accountHtml || commerceHtml || adminHtml;
     if(html) type="text/html; charset=utf-8";
     else if(path==assets+"css/style.css" || path==assets+"css/group11.css") type="text/css; charset=utf-8";
-    else if(path==assets+"js/app.js" || path==assets+"js/account-api.js" || path==assets+"js/commerce-api.js") type="application/javascript; charset=utf-8";
+    else if(path==assets+"js/app.js" || path==assets+"js/account-api.js" || path==assets+"js/commerce-api.js" || path==assets+"js/admin-orders-api.js") type="application/javascript; charset=utf-8";
     else if(path.compare(0,(assets+"img/").size(),assets+"img/")==0) {
         auto name=path.substr((assets+"img/").size());
         if(name.size()<5 || name.substr(name.size()-4)!=".jpg" || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")!=std::string::npos || name.find("..")!=std::string::npos) return fail();
@@ -140,14 +141,14 @@ static Response web(const Request& req) {
     std::ostringstream content; content<<in.rdbuf();
     Response res{http::status::ok,req.version()}; res.set(http::field::content_type,type); res.set(http::field::cache_control,"no-store");
     res.set("X-Content-Type-Options","nosniff"); res.keep_alive(false); res.body()=content.str();
-    if(accountHtml || commerceHtml) {
+    if(accountHtml || commerceHtml || adminHtml) {
         // In server mode never load the localStorage demo account handlers.
         auto start=res.body().find("<script src=\"../../assets/js/app.js\">");
         auto last=res.body().find("<script src=\"../../assets/js/group11.js\">");
         if(start==std::string::npos || last==std::string::npos || last<start) throw std::runtime_error("Missing account script marker");
         auto end=res.body().find("</script>",last);
         if(end==std::string::npos) throw std::runtime_error("Missing account script end");
-        res.body().replace(start,end+9-start,accountHtml?"<script src=\"../../assets/js/account-api.js\"></script>":"<script src=\"../../assets/js/commerce-api.js\"></script>");
+        res.body().replace(start,end+9-start,accountHtml?"<script src=\"../../assets/js/account-api.js\"></script>":adminHtml?"<script src=\"../../assets/js/admin-orders-api.js\"></script>":"<script src=\"../../assets/js/commerce-api.js\"></script>");
         // Never submit credentials as a URL query if JavaScript cannot load.
         if(accountHtml && path!=account+"profile.html") {
             const std::string formMarker="<form class=\"web-form\" id=\"accountForm\">";
@@ -213,7 +214,7 @@ int main(int argc,char** argv) {
                 auto& req=parser.get();
                 try {
                     auto res=req.target().starts_with("/api/account/")?accounts.handle(req):
-                        (req.target()=="/api/cart" || req.target().starts_with("/api/cart/") || req.target()=="/api/checkout" || req.target().starts_with("/api/checkout/") || req.target()=="/api/orders" || req.target().starts_with("/api/orders?") || req.target().starts_with("/api/orders/"))?commerce.handle(req):
+                        (req.target()=="/api/cart" || req.target().starts_with("/api/cart/") || req.target()=="/api/checkout" || req.target().starts_with("/api/checkout/") || req.target()=="/api/orders" || req.target().starts_with("/api/orders?") || req.target().starts_with("/api/orders/") || req.target()=="/api/admin/orders" || req.target().starts_with("/api/admin/orders?") || req.target().starts_with("/api/admin/orders/"))?commerce.handle(req):
                         req.target().starts_with("/api/")?route(service,req):web(req);
                     http::write(socket,res,ec);
                 } catch(const std::exception& e) {

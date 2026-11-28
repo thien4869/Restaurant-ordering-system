@@ -156,15 +156,35 @@ class CommerceApi {
             id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-")==std::string::npos;
     }
     json::object readOrder(int uid,const std::string& id) {
-        auto s=prepare("SELECT payload,created_at FROM api_orders WHERE order_id=? AND user_id=?");
-        bind(s,1,id); bind(s,2,uid); int rc=sqlite3_step(s.get());
+        auto s=prepare("SELECT o.payload,o.created_at,a.email FROM api_orders o JOIN api_accounts a ON a.id=o.user_id WHERE o.order_id=? AND (?=0 OR o.user_id=?)");
+        bind(s,1,id); bind(s,2,uid); bind(s,3,uid); int rc=sqlite3_step(s.get());
         if(rc==SQLITE_DONE) throw Missing("Order not found");
         if(rc!=SQLITE_ROW) throw std::runtime_error("Order read failed");
         auto data=json::parse(col(s,0)).as_object(); data["created_at"]=col(s,1);
+        if(uid==0) data["customer_email"]=col(s,2);
         if(data.at("status").as_string()=="CANCELLED") data["status"]="CANCELED";
         return data;
     }
-    // TV3 history: filter by status or ASCII order code, newest first, 20 rows per page.
+    static std::string decodeSearch(const std::string& value) {
+        std::string out;
+        auto hex=[](char c)->int {
+            if(c>='0'&&c<='9') return c-'0';
+            if(c>='a'&&c<='f') return c-'a'+10;
+            if(c>='A'&&c<='F') return c-'A'+10;
+            return -1;
+        };
+        for(size_t i=0;i<value.size();++i) {
+            char c=value[i];
+            if(c=='%') {
+                if(i+2>=value.size() || hex(value[i+1])<0 || hex(value[i+2])<0)
+                    throw std::invalid_argument("Invalid query encoding");
+                c=static_cast<char>(hex(value[i+1])*16+hex(value[i+2])); i+=2;
+            } else if(c=='+') c=' ';
+            out+=c;
+        }
+        return out;
+    }
+    // Customer history is owner scoped; uid=0 is reserved for authorized admin routes.
     json::object orderHistory(int uid,const std::string& path) {
         std::string status,q; int page=1;
         std::map<std::string,std::string> params;
@@ -184,9 +204,10 @@ class CommerceApi {
         for(const auto& kv:params) {
             if(kv.first=="status") { status=kv.second; if(!status.empty()&&!validStatus(status)) throw std::invalid_argument("Invalid status"); }
             else if(kv.first=="q") {
-                q=kv.second;
-                if(q.size()>64 || q.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-")!=std::string::npos)
-                    throw std::invalid_argument("Search by order code (letters, digits, hyphens)");
+                q=decodeSearch(kv.second);
+                const std::string allowed=uid==0?"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-@._+":"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-";
+                if(q.size()>100 || q.find_first_not_of(allowed)!=std::string::npos)
+                    throw std::invalid_argument(uid==0?"Search by order code or email":"Search by order code");
             } else if(kv.first=="page") {
                 const auto& n=kv.second;
                 if(n.empty()||n.size()>7||n.find_first_not_of("0123456789")!=std::string::npos)
@@ -195,23 +216,25 @@ class CommerceApi {
                 if(page<1) throw std::invalid_argument("Invalid page");
             } else throw std::invalid_argument("Unknown history parameter");
         }
-        const std::string where=" FROM api_orders WHERE user_id=? AND (?='' OR CASE json_extract(payload,'$.status') WHEN 'CANCELLED' THEN 'CANCELED' ELSE json_extract(payload,'$.status') END=?) AND order_id LIKE '%' || ? || '%'";
-        auto filters=[&](const Stmt& s){bind(s,1,uid);bind(s,2,status);bind(s,3,status);bind(s,4,q);};
+        const std::string where=" FROM api_orders o JOIN api_accounts a ON a.id=o.user_id WHERE (?=0 OR o.user_id=?) AND (?='' OR CASE json_extract(o.payload,'$.status') WHEN 'CANCELLED' THEN 'CANCELED' ELSE json_extract(o.payload,'$.status') END=?) AND (instr(lower(o.order_id),lower(?))>0 OR (?=0 AND instr(lower(a.email),lower(?))>0))";
+        auto filters=[&](const Stmt& s){bind(s,1,uid);bind(s,2,uid);bind(s,3,status);bind(s,4,status);bind(s,5,q);bind(s,6,uid);bind(s,7,q);};
         int total=0;
         { auto s=prepare(("SELECT COUNT(*)"+where).c_str()); filters(s);
           if(sqlite3_step(s.get())!=SQLITE_ROW) throw std::runtime_error("Order count failed");
           total=sqlite3_column_int(s.get(),0); }
-        auto s=prepare(("SELECT order_id,created_at,payload"+where+" ORDER BY created_at DESC,rowid DESC LIMIT 20 OFFSET ?").c_str());
-        filters(s); bind(s,5,(page-1)*20);
+        auto s=prepare(("SELECT o.order_id,o.created_at,o.payload,a.email"+where+" ORDER BY o.created_at DESC,o.rowid DESC LIMIT 20 OFFSET ?").c_str());
+        filters(s); bind(s,8,(page-1)*20);
         json::array items; int rc;
         while((rc=sqlite3_step(s.get()))==SQLITE_ROW) {
             auto o=json::parse(col(s,2)).as_object();
             auto state=std::string(o.at("status").as_string());
             if(state=="CANCELLED") state="CANCELED";
-            items.push_back(json::object{{"order_id",col(s,0)},{"created_at",col(s,1)},{"status",state},
+            json::object item{{"order_id",col(s,0)},{"created_at",col(s,1)},{"status",state},
                 {"total_amount",o.at("total_amount")},{"payment_method",o.at("payment_method")},
                 {"payment_status",o.at("payment_status")},{"payment_simulated",o.at("payment_simulated")},
-                {"can_cancel",state=="NEW"}});
+                {"can_cancel",state=="NEW"}};
+            if(uid==0) item["customer_email"]=col(s,3);
+            items.push_back(std::move(item));
         }
         if(rc!=SQLITE_DONE) throw std::runtime_error("Order history read failed");
         return {{"items",std::move(items)},{"page",page},{"total_items",total},{"total_pages",(total+19)/20}};
@@ -234,6 +257,52 @@ class CommerceApi {
             return order;
         } catch(...) { sqlite3_exec(db.get(),"ROLLBACK",nullptr,nullptr,nullptr); throw; }
     }
+    static bool allowedTransition(const std::string& from,const std::string& to) {
+        return (from=="NEW" && (to=="CONFIRMED" || to=="CANCELED")) ||
+            (from=="CONFIRMED" && (to=="IN_TRANSIT" || to=="CANCELED")) ||
+            (from=="IN_TRANSIT" && to=="COMPLETED");
+    }
+    json::object adminUpdate(const std::string& id,const json::object& input,int adminId) {
+        auto next=field(input,"status",20);
+        auto expected=field(input,"expected_status",20);
+        if(!validStatus(next)||!validStatus(expected)) throw std::invalid_argument("Invalid status");
+        exec("BEGIN IMMEDIATE");
+        try {
+            auto order=readOrder(0,id);
+            auto current=std::string(order.at("status").as_string());
+            if(current!=expected) throw Conflict("Order status changed; reload before updating");
+            if(!allowedTransition(current,next)) throw Conflict("Invalid order status transition");
+            order["status"]=next;
+            { auto s=prepare("SELECT CURRENT_TIMESTAMP");
+              if(sqlite3_step(s.get())!=SQLITE_ROW) throw std::runtime_error("Time read failed");
+              order["updated_at"]=col(s,0);
+              if(next=="CANCELED") order["canceled_at"]=col(s,0); }
+            // Email belongs to the current account, not the immutable checkout snapshot.
+            order.erase("customer_email");
+            { auto s=prepare("UPDATE api_orders SET payload=? WHERE order_id=?");
+              bind(s,1,json::serialize(order));bind(s,2,id);done(s);
+              if(sqlite3_changes(db.get())!=1) throw std::runtime_error("Order update failed"); }
+            { auto s=prepare("INSERT INTO api_order_status_log(order_id,admin_id,old_status,new_status) VALUES(?,?,?,?)");
+              bind(s,1,id);bind(s,2,adminId);bind(s,3,current);bind(s,4,next);done(s); }
+            auto updated=readOrder(0,id);
+            exec("COMMIT"); return updated;
+        } catch(...) { sqlite3_exec(db.get(),"ROLLBACK",nullptr,nullptr,nullptr); throw; }
+    }
+    Response adminOrders(const Request& req,int adminId) {
+        const std::string path(req.target()), prefix="/api/admin/orders/";
+        if(path=="/api/admin/orders" || path.compare(0,18,"/api/admin/orders?")==0) {
+            if(req.method()!=http::verb::get) return reply(req,http::status::method_not_allowed,json::object{{"error","GET required"}});
+            return reply(req,http::status::ok,orderHistory(0,path));
+        }
+        if(path.compare(0,prefix.size(),prefix)!=0) throw Missing("Unknown admin order route");
+        auto id=path.substr(prefix.size()); const std::string suffix="/status";
+        bool update=id.size()>suffix.size() && id.compare(id.size()-suffix.size(),suffix.size(),suffix)==0;
+        if(update) id.resize(id.size()-suffix.size());
+        if(!validOrderId(id)) throw Missing("Order not found");
+        if(update && req.method()==http::verb::patch) return reply(req,http::status::ok,adminUpdate(id,body(req),adminId));
+        if(!update && req.method()==http::verb::get) return reply(req,http::status::ok,readOrder(0,id));
+        return reply(req,http::status::method_not_allowed,json::object{{"error",update?"PATCH required":"GET required"}});
+    }
 public:
     CommerceApi(const std::string& path,MenuService& service,AccountApi& account):menu(service),accounts(account) {
         sqlite3* raw=nullptr; int rc=sqlite3_open_v2(path.c_str(),&raw,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE,nullptr);
@@ -242,14 +311,19 @@ public:
         exec("CREATE TABLE IF NOT EXISTS api_cart(user_id INTEGER NOT NULL REFERENCES api_accounts(id),code TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99),note TEXT NOT NULL DEFAULT '',PRIMARY KEY(user_id,code))");
         exec("CREATE TABLE IF NOT EXISTS api_orders(order_id TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES api_accounts(id),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,payload TEXT NOT NULL)");
         exec("CREATE INDEX IF NOT EXISTS api_orders_user ON api_orders(user_id)");
+        exec("CREATE TABLE IF NOT EXISTS api_order_status_log(id INTEGER PRIMARY KEY,order_id TEXT NOT NULL REFERENCES api_orders(order_id),admin_id INTEGER NOT NULL REFERENCES api_accounts(id),old_status TEXT NOT NULL,new_status TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
     }
     Response handle(const Request& req) {
         auto error=[&](http::status status,const std::string& s){return reply(req,status,json::object{{"error",s}});};
         try {
             const auto* u=accounts.authenticatedUser(req);
             if(!u) return error(http::status::unauthorized,"Sign in required");
-            if(u->role!="customer") return error(http::status::forbidden,"Customer account required");
             int uid=u->id; std::string path(req.target());
+            if(path=="/api/admin/orders" || path.compare(0,18,"/api/admin/orders?")==0 || path.compare(0,18,"/api/admin/orders/")==0) {
+                if(u->role!="admin") return error(http::status::forbidden,"Administrator account required");
+                return adminOrders(req,uid);
+            }
+            if(u->role!="customer") return error(http::status::forbidden,"Customer account required");
             auto method=req.method();
             if(path=="/api/checkout/locations" && method==http::verb::get) return reply(req,http::status::ok,locations());
             if(path=="/api/orders" || path.compare(0,12,"/api/orders?")==0) {

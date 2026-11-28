@@ -113,11 +113,39 @@ def main():
             proc.terminate(); proc.wait(timeout=5)
             proc=start(); ready(proc); a=login("a@example.com")
             assert call("orders/"+o["order_id"],token=a)["status"]=="CANCELED"
+            # TV4 admin orders: role, search, forward transitions, stale writes, restart.
+            admin=login("admin@demo.com",env["NUTRIBITE_ADMIN_PASSWORD"],"admin")
+            call("admin/orders",expected=401)
+            call("admin/orders",token=a,expected=403)
+            all_orders=call("admin/orders",token=admin)
+            assert all_orders["total_items"]==3
+            assert call("admin/orders?q=a%40example.com",token=admin)["total_items"]==3
+            assert call("admin/orders?status=CANCELED",token=admin)["total_items"]==1
+            assert call("admin/orders/"+online["order_id"],token=admin)["customer_email"]=="a@example.com"
+            status_path="admin/orders/"+online["order_id"]+"/status"
+            call(status_path,"PATCH",dict(status="CONFIRMED",expected_status="NEW"),a,403)
+            call(status_path,"PATCH",dict(status="COMPLETED",expected_status="NEW"),admin,409)
+            call(status_path,"PATCH",dict(status="INVALID",expected_status="NEW"),admin,400)
+            for previous,next_status in (("NEW","CONFIRMED"),("CONFIRMED","IN_TRANSIT"),("IN_TRANSIT","COMPLETED")):
+                updated=call(status_path,"PATCH",dict(status=next_status,expected_status=previous),admin)
+                assert updated["status"]==next_status
+                assert call("orders/"+online["order_id"],token=a)["status"]==next_status
+                call(status_path,"PATCH",dict(status=next_status,expected_status=previous),admin,409)
+                call("orders/"+online["order_id"]+"/cancel","POST",{},a,409)
+            call(status_path,"PATCH",dict(status="NEW",expected_status="COMPLETED"),admin,409)
+            proc.terminate(); proc.wait(timeout=5)
+            proc=start(); ready(proc)
+            admin=login("admin@demo.com",env["NUTRIBITE_ADMIN_PASSWORD"],"admin")
+            assert call("admin/orders/"+online["order_id"],token=admin)["status"]=="COMPLETED"
+            for path in ("manage_orders.html","order_detail.html"):
+                with urlopen(base+"/src/presentation/admin/orders/"+path,timeout=5) as res:
+                    html=res.read().decode()
+                    assert "admin-orders-api.js" in html and "group11.js" not in html
             for path in ("cart/cart.html","checkout/checkout.html","checkout/order_confirmation.html","orders/history.html","orders/order_detail.html"):
                 with urlopen(base+"/src/presentation/customer/"+path,timeout=5) as res:
                     html=res.read().decode()
                     assert "commerce-api.js" in html and "group11.js" not in html
-            print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation)")
+            print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation, admin orders)")
         finally:
             proc.terminate(); proc.wait(timeout=5)
 

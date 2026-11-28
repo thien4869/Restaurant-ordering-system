@@ -60,7 +60,8 @@
         }
         const result = await request('login', 'POST', data);
         sessionStorage.setItem(key, result.token);
-        go('profile');
+        if(result.user.role==='admin') location.replace('../../admin/orders/manage_orders.html');
+        else go('profile');
       }
     }, output);
   }
@@ -81,7 +82,8 @@
       f.elements.phone.value = u.phone;
       if (u.role === 'admin') {
         f.querySelectorAll('input,button').forEach(el => el.disabled = true);
-        mount.querySelector('#adminNote').textContent = 'Admin management is not integrated yet. This profile is read-only.';
+        const note=mount.querySelector('#adminNote');
+        const manage=document.createElement('a'); manage.href='../../admin/orders/manage_orders.html'; manage.textContent='Manage orders'; note.append(manage);
       } else {
         submit(f, async data => {
           try {
