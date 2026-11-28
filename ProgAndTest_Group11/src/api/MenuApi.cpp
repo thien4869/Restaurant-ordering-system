@@ -142,6 +142,21 @@ static Response web(const Request& req) {
         auto end=res.body().find("</script>",last);
         if(end==std::string::npos) throw std::runtime_error("Missing account script end");
         res.body().replace(start,end+9-start,"<script src=\"../../assets/js/account-api.js\"></script>");
+        // Never submit credentials as a URL query if JavaScript cannot load.
+        if(path!=account+"profile.html") {
+            const std::string formMarker="<form class=\"web-form\" id=\"accountForm\">";
+            auto form=res.body().find(formMarker);
+            if(form==std::string::npos) throw std::runtime_error("Missing account form");
+            const std::string endpoint=path==account+"login.html"?"login":"register";
+            res.body().replace(form,formMarker.size(),"<form class=\"web-form\" id=\"accountForm\" method=\"post\" action=\"/api/account/"+endpoint+"\">");
+        }
+        auto demo=res.body().find("<div class=\"demo-note\">");
+        if(demo!=std::string::npos) {
+            auto endDemo=res.body().find("</div>",demo);
+            if(endDemo==std::string::npos) throw std::runtime_error("Missing demo note end");
+            res.body().erase(demo,endDemo+6-demo);
+        }
+        res.set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     } else if(html) {
         auto marker=res.body().find("<script src=\"../../assets/js/app.js\"></script>");
         if(marker==std::string::npos) throw std::runtime_error("Missing web script marker");

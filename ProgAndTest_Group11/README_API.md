@@ -9,7 +9,7 @@ Requirements: C++17 compiler, CMake, Boost >= 1.75 (Beast, Asio, JSON), SQLite3,
 
 Windows x64 Native Tools Command Prompt (adjust vcpkg path if needed):
 ```cmd
-cmake -S . -B build-api -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Debug -DGROUP11_BUILD_API=ON -DCMAKE_TOOLCHAIN_FILE=C:/Users/ASUS/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows
+cmake -S . -B build-api -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Debug -DGROUP11_BUILD_API=ON -DCMAKE_TOOLCHAIN_FILE="%USERPROFILE%/vcpkg/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows
 cmake --build build-api
 ctest --test-dir build-api --output-on-failure
 py tests/account_api_smoke.py build-api/restaurant_api.exe

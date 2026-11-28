@@ -80,6 +80,9 @@ def main():
                 with urlopen(base + '/src/presentation/customer/account/' + page + '.html', timeout=5) as res:
                     html = res.read().decode()
                     assert 'account-api.js' in html and 'group11.js' not in html
+                    assert 'Admin12345' not in html and 'Customer12345' not in html
+                    if page != 'profile':
+                        assert 'method="post"' in html and ('action="/api/account/' + page + '"') in html
             with urlopen(base + '/src/presentation/assets/js/account-api.js', timeout=5) as res:
                 assert b'/api/account/' in res.read()
             proc.terminate()
