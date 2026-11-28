@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+ <head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width,initial-scale=1" name="viewport"/>
+  <title>
+   NutriBite | Manage users
+  </title>
+  <link href="../../assets/css/style.css" rel="stylesheet"/>
+  <link href="../../assets/css/group11.css" rel="stylesheet"/>
+ </head>
+ <body data-page="manage_users">
+  <header class="admin-topbar">
+   <div>
+    <a class="brand-logo" href="../../customer/menu/menu.html">
+     Nutri
+     <span>
+      Bite
+     </span>
+    </a>
+    <span class="brand-sub">
+     Admin
+    </span>
+   </div>
+   <div class="admin-topbar-right">
+    <a class="btn-soft" href="../../customer/menu/menu.html">
+     Customer Menu
+    </a>
+    <span class="admin-avatar" id="headerAvatar">
+     A
+    </span>
+   </div>
+  </header>
+  <div class="admin-layout">
+   <aside class="admin-sidebar">
+    <nav class="sidebar-nav">
+     <a class="sidebar-link" href="../dishes/manage_dishes.html">
+      Menu
+     </a>
+     <a class="sidebar-link" href="../orders/manage_orders.html">
+      Orders
+     </a>
+     <a class="sidebar-link active" href="../users/manage_users.html">
+      Users
+     </a>
+    </nav>
+    <button class="sidebar-logout" onclick="logout()">
+     Logout
+    </button>
+   </aside>
+   <main class="admin-main" id="workspace">
+    <div class="breadcrumb">
+     Admin / Users
+    </div>
+    <div class="web-heading">
+     <div class="eyebrow">
+      NUTRIBITE
+     </div>
+     <h1 class="page-title">
+      Manage users
+     </h1>
+     <p>
+      Search, update and delete customer accounts.
+     </p>
+    </div>
+    <section class="table-card">
+     <div class="table-controls">
+      <input aria-label="Search users" class="admin-input" id="userSearch" placeholder="Search name or email"/>
+     </div>
+     <div id="usersMount">
+     </div>
+    </section>
+    <dialog class="web-dialog" id="userDialog">
+     <form class="web-form" id="userForm">
+      <h2>
+       Edit user
+      </h2>
+      <label class="web-field">
+       Email
+       <input class="form-control" name="email" readonly="" type="email"/>
+      </label>
+      <label class="web-field">
+       Full name
+       <input class="form-control" name="name" required="" type="text"/>
+      </label>
+      <label class="web-field">
+       Phone
+       <input class="form-control" name="phone" required="" type="tel"/>
+      </label>
+      <div class="web-message" id="formMessage">
+      </div>
+      <div class="web-actions">
+       <button class="btn-brown" type="submit">
+        Save changes
+       </button>
+       <button class="btn-soft" onclick="document.getElementById('userDialog').close()" type="button">
+        Cancel
+       </button>
+      </div>
+     </form>
+    </dialog>
+   </main>
+  </div>
+  <footer class="web-footer">
+   NutriBite · Group 11 · Frontend prototype / demo data
+  </footer>
+  <div class="toast" id="toast" role="status">
+  </div>
+  <script src="../../assets/js/app.js">
+  </script>
+  <script src="../../assets/js/group11.js">
+  </script>
+ </body>
+</html>

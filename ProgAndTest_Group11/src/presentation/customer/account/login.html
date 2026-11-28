@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+ <head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width,initial-scale=1" name="viewport"/>
+  <title>
+   NutriBite | Sign in
+  </title>
+  <link href="../../assets/css/style.css" rel="stylesheet"/>
+  <link href="../../assets/css/group11.css" rel="stylesheet"/>
+ </head>
+ <body data-page="login">
+  <header class="site-header">
+   <a class="brand-logo" href="../menu/menu.html">
+    Nutri
+    <span>
+     Bite
+    </span>
+   </a>
+   <nav aria-label="Main navigation" class="nav-pill">
+    <a class="" href="../menu/menu.html">
+     Home
+    </a>
+    <a class="" href="../menu/menu.html">
+     Menu
+    </a>
+    <a class="" href="../cart/cart.html">
+     Cart
+    </a>
+    <a class="" href="../orders/history.html">
+     Orders
+    </a>
+    <a class="" href="../../admin/dishes/manage_dishes.html">
+     Admin
+    </a>
+   </nav>
+   <div class="header-actions">
+    <a class="btn-soft" href="../account/profile.html" id="accountLink">
+     Account
+    </a>
+    <a class="cart-pill" href="../cart/cart.html" id="cartBadge">
+     0 items
+    </a>
+   </div>
+  </header>
+  <main class="container" id="workspace">
+   <section class="auth-layout">
+    <div class="auth-hero">
+     <span class="eyebrow">
+      FRESH • MADE TO ORDER
+     </span>
+     <h2>
+      Good food.
+      <br/>
+      Better days.
+     </h2>
+     <p>
+      Discover your favorites, order with ease and enjoy every bite.
+     </p>
+     <img alt="NutriBite dish" src="../../assets/img/MN06.jpg"/>
+    </div>
+    <div class="web-card auth-card">
+     <div class="web-heading">
+      <div class="eyebrow">
+       NUTRIBITE
+      </div>
+      <h1 class="page-title">
+       Welcome back
+      </h1>
+      <p>
+       Sign in to continue to NutriBite.
+      </p>
+     </div>
+     <form class="web-form" id="accountForm">
+      <label class="web-field">
+       Email
+       <input class="form-control" name="email" required="" type="email"/>
+      </label>
+      <label class="web-field">
+       Password
+       <input class="form-control" name="password" required="" type="password"/>
+      </label>
+      <label class="web-field">
+       Account type
+       <select class="form-control" name="role">
+        <option value="customer">
+         Customer
+        </option>
+        <option value="admin">
+         Administrator
+        </option>
+       </select>
+      </label>
+      <div class="web-message" id="formMessage" role="alert">
+      </div>
+      <button class="btn-orange-lg" type="submit">
+       Sign in
+      </button>
+     </form>
+     <p class="auth-links">
+      <a href="register.html">
+       Create account
+      </a>
+      ·
+      <a href="forgot_password.html">
+       Forgot password?
+      </a>
+     </p>
+     <div class="demo-note">
+      Demo customer: customer@demo.com / Customer12345
+      <br/>
+      Demo admin: admin@demo.com / Admin12345
+     </div>
+    </div>
+   </section>
+  </main>
+  <footer class="web-footer">
+   NutriBite · Group 11 · Frontend prototype / demo data
+  </footer>
+  <div class="toast" id="toast" role="status">
+  </div>
+  <script src="../../assets/js/app.js">
+  </script>
+  <script src="../../assets/js/group11.js">
+  </script>
+ </body>
+</html>

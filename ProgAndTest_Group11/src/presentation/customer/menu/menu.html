@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NutriBite – Our Menu (Figure 3)</title>
+  <link rel="stylesheet" href="../../assets/css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand-logo" href="menu.html">Nutri<span>Bite</span></a>
+
+    <nav class="nav-pill" aria-label="Main navigation">
+      <a href="menu.html">Home</a>
+      <a href="menu.html" class="active">Menu</a>
+      <a href="../cart/cart.html">Cart</a>
+      <a href="../orders/history.html">Orders</a>
+      <a href="../../admin/dishes/manage_dishes.html">Admin</a>
+    </nav>
+
+    <div class="header-actions">
+      <button class="icon-circle" type="button" title="Focus search" onclick="document.getElementById('searchInput').focus()">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+      </button>
+
+      <select id="roleSwitcher" hidden aria-hidden="true"><option value="guest">Guest</option><option value="customer">Customer</option><option value="admin">Admin</option></select>
+
+      <a id="headerAvatar" class="avatar-circle" href="../account/profile.html" title="Account">U</a>
+      <button type="button" class="cart-pill" id="cartBadge" onclick="openCartDrawer()">0 items</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <h1 class="page-title">Our Menu</h1>
+
+    <section class="menu-toolbar">
+      <div class="cat-tabs" id="catTabs"></div>
+
+      <div class="toolbar-controls">
+        <form id="searchForm" class="search-box">
+          <input type="text" id="searchInput" class="pill-input" placeholder="Search dish name (e.g. pho bo)..." autocomplete="off" />
+          <button type="submit" class="search-submit-btn">Search</button>
+        </form>
+
+        <select id="sortSelect" class="pill-select" aria-label="Sort dishes">
+          <option value="NEWEST">Sort by: Newest</option>
+          <option value="PRICE_ASC">Sort by: Price (Low to High)</option>
+          <option value="PRICE_DESC">Sort by: Price (High to Low)</option>
+          <option value="DISCOUNT_DESC">Sort by: Discount (High to Low)</option>
+          <option value="DISCOUNT_ASC">Sort by: Discount (Low to High)</option>
+          <option value="ORDERS_DESC">Sort by: Most Ordered</option>
+          <option value="ORDERS_ASC">Sort by: Least Ordered</option>
+        </select>
+      </div>
+    </section>
+
+    <div id="searchBanner" class="search-banner">
+      <span id="searchBannerText"></span>
+      <button type="button" class="link-clear" onclick="clearSearch()">Clear search</button>
+    </div>
+
+    <div id="messageBox" class="empty-state" style="display:none;"></div>
+    <section id="dishGrid" class="dish-grid"></section>
+    <nav id="pagination" class="pagination" aria-label="Pagination"></nav>
+  </main>
+
+  <!-- Cart Drawer Preview -->
+  <div id="cartDrawer" class="drawer-backdrop" onclick="if(event.target===this) closeCartDrawer()">
+    <div class="drawer-panel">
+      <div class="modal-head" style="margin-bottom:4px;">
+        <h2 class="modal-title" style="font-size:20px;">Shopping Cart</h2>
+        <button class="modal-close" type="button" onclick="closeCartDrawer()">&times;</button>
+      </div>
+      <div id="cartDrawerItems" class="drawer-items"></div>
+      <div class="drawer-footer">
+        <div class="drawer-total-row">
+          <span>Subtotal</span>
+          <span id="cartDrawerTotal">0 VND</span>
+        </div>
+        <button type="button" class="btn-orange-lg" style="width:100%;" onclick="location.href='../checkout/checkout.html'">Proceed to Checkout</button>
+        <div class="drawer-note">Review your cart before placing an order.</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="../../assets/js/app.js"></script>
+  <script>
+    const PAGE_SIZE = 20;
+    const IMG_BASE = "../../assets/img/";
+    const state = { categoryId: null, keyword: "", sort: "NEWEST", page: 1 };
+
+    function renderTabs() {
+      const wrap = document.getElementById("catTabs");
+      const allBtn = `<button type="button" class="cat-tab ${!state.keyword && state.categoryId === null ? "active" : ""}" onclick="selectCategory(null)">All Dishes</button>`;
+      const catBtns = CATEGORIES.map(c =>
+        `<button type="button" class="cat-tab ${!state.keyword && state.categoryId === c.id ? "active" : ""}" onclick="selectCategory(${c.id})">${escapeHtml(c.name)}</button>`
+      ).join("");
+      wrap.innerHTML = allBtn + catBtns;
+    }
+
+    function selectCategory(id) {
+      state.categoryId = id;
+      state.keyword = "";
+      document.getElementById("searchInput").value = "";
+      state.page = 1;
+      render();
+    }
+
+    function clearSearch() {
+      state.keyword = "";
+      document.getElementById("searchInput").value = "";
+      state.page = 1;
+      render();
+    }
+
+    function quickAdd(code, name) {
+      if (addDishToCart(code, 1)) {
+        showToast(`Added "${name}" to cart.`);
+      }
+    }
+
+    function render() {
+      renderTabs();
+      updateCartBadge();
+      syncHeaderRoleUI();
+
+      // Hide DISCONTINUED dishes for customers (Browse Menu / Search Dish rules)
+      const visible = loadDishes().filter(d => d.status !== "DISCONTINUED");
+      let list = visible;
+      let emptyMsg = "";
+      const banner = document.getElementById("searchBanner");
+
+      if (state.keyword) {
+        const kw = normalizeText(state.keyword);
+        list = visible.filter(d => normalizeText(d.name).includes(kw));
+        banner.classList.add("show");
+        document.getElementById("searchBannerText").textContent =
+          `Search results for "${state.keyword}" (${list.length} ${list.length === 1 ? "dish" : "dishes"} found)`;
+        if (list.length === 0) emptyMsg = "No matching dish found";
+      } else {
+        banner.classList.remove("show");
+        if (state.categoryId !== null) {
+          list = visible.filter(d => Number(d.category_id) === Number(state.categoryId));
+          if (list.length === 0) emptyMsg = "There are no dishes in this category yet";
+        }
+      }
+
+      // Sort (secondary order: newest first = descending code, matching MenuService.cpp)
+      list.sort((a, b) => {
+        const pa = priceAfterDiscount(a.price, a.discount);
+        const pb = priceAfterDiscount(b.price, b.discount);
+        const newest = compareCode(b.code, a.code);
+        switch (state.sort) {
+          case "PRICE_ASC": return (pa - pb) || newest;
+          case "PRICE_DESC": return (pb - pa) || newest;
+          case "DISCOUNT_ASC": return (a.discount - b.discount) || newest;
+          case "DISCOUNT_DESC": return (b.discount - a.discount) || newest;
+          case "ORDERS_ASC": return (a.sold - b.sold) || newest;
+          case "ORDERS_DESC": return (b.sold - a.sold) || newest;
+          default: return newest;
+        }
+      });
+
+      const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+      if (state.page > totalPages) state.page = totalPages;
+      if (state.page < 1) state.page = 1;
+      const slice = list.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
+
+      const grid = document.getElementById("dishGrid");
+      const msgBox = document.getElementById("messageBox");
+
+      if (emptyMsg) {
+        msgBox.style.display = "block";
+        msgBox.innerHTML = `
+          <div>${escapeHtml(emptyMsg)}</div>
+          <div class="empty-actions">
+            <button type="button" class="btn-orange" onclick="selectCategory(null)">View All Dishes</button>
+          </div>`;
+        grid.innerHTML = "";
+      } else {
+        msgBox.style.display = "none";
+        grid.innerHTML = slice.map(d => {
+          const finalPrice = priceAfterDiscount(d.price, d.discount);
+          const isSold = d.status === "SOLD_OUT";
+          const imgSrc = resolveDishImage(d, IMG_BASE, false);
+          const oldHtml = d.discount > 0
+            ? `<div class="price-old-row"><span class="price-old">${formatVnd(d.price)}</span><span class="badge-discount">${d.discount}% OFF</span></div>`
+            : "";
+          const actionBtn = isSold
+            ? `<button type="button" class="btn-disabled" disabled>Sold Out</button>`
+            : `<button type="button" class="btn-orange" data-add="${escapeHtml(d.code)}">Add to Cart</button>`;
+          return `
+            <article class="dish-card">
+              <a class="dish-thumb" href="dish_detail.html?code=${encodeURIComponent(d.code)}">
+                <img src="${imgSrc}" alt="${escapeHtml(d.name)}" />
+              </a>
+              <div class="dish-body">
+                <div>
+                  <a class="dish-name" href="dish_detail.html?code=${encodeURIComponent(d.code)}">${escapeHtml(d.name)}</a>
+                  <div class="dish-cat">${escapeHtml(categoryName(d.category_id))}</div>
+                  <span class="${statusBadgeClass(d.status)}">${statusLabel(d.status)}</span>
+                </div>
+                <div class="dish-footer">
+                  <div>
+                    <div class="price-final">${formatVnd(finalPrice)}</div>
+                    ${oldHtml}
+                  </div>
+                  ${actionBtn}
+                </div>
+              </div>
+            </article>`;
+        }).join("");
+      }
+
+      grid.querySelectorAll("[data-add]").forEach(b => b.addEventListener("click", () => { const d = loadDishes().find(x => x.code === b.dataset.add); if(d) quickAdd(d.code, d.name); }));
+      const pag = document.getElementById("pagination");
+      let pHtml = `<button type="button" class="page-btn" ${state.page <= 1 ? "disabled" : ""} onclick="goPage(${state.page - 1})">Prev</button>`;
+      for (let i = 1; i <= totalPages; i++) {
+        pHtml += `<button type="button" class="page-btn ${i === state.page ? "active" : ""}" onclick="goPage(${i})">${i}</button>`;
+      }
+      pHtml += `<button type="button" class="page-btn" ${state.page >= totalPages ? "disabled" : ""} onclick="goPage(${state.page + 1})">Next</button>`;
+      pag.innerHTML = pHtml;
+    }
+
+    function goPage(p) {
+      state.page = p;
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    document.getElementById("searchForm").addEventListener("submit", e => {
+      e.preventDefault();
+      const raw = document.getElementById("searchInput").value;
+      if (!normalizeText(raw)) {
+        showToast("Please enter a keyword.");
+        return;
+      }
+      state.keyword = raw.trim();
+      state.page = 1;
+      render();
+    });
+
+    document.getElementById("searchInput").addEventListener("input", e => {
+      if (e.target.value.trim() === "" && state.keyword !== "") {
+        state.keyword = "";
+        state.page = 1;
+        render();
+      }
+    });
+
+    document.getElementById("sortSelect").addEventListener("change", e => {
+      state.sort = e.target.value;
+      state.page = 1;
+      render();
+    });
+
+    document.getElementById("roleSwitcher").addEventListener("change", e => {
+      setRole(e.target.value);
+      syncHeaderRoleUI();
+      showToast(`Switched role to ${e.target.value.toUpperCase()}.`);
+    });
+
+    render();
+  </script>
+</body>
+</html>

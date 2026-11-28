@@ -159,6 +159,14 @@ add_subdirectory(
     "${CMAKE_CURRENT_BINARY_DIR}/tv1_module"
 )
 find_package(SQLite3 REQUIRED)
+# CMake FindSQLite3 has exposed different imported target names.
+if(TARGET SQLite3::SQLite3)
+    set(TV1_SQLITE_TARGET SQLite3::SQLite3)
+elseif(TARGET SQLite::SQLite3)
+    set(TV1_SQLITE_TARGET SQLite::SQLite3)
+else()
+    message(FATAL_ERROR "SQLite3 imported target not found")
+endif()
 add_library(tv1_sqlite_adapter STATIC
     "${TV1_DIR}/src/common/database/SqliteDatabase.cpp"
 )
@@ -168,7 +176,7 @@ target_include_directories(tv1_sqlite_adapter PUBLIC
 )
 target_link_libraries(tv1_sqlite_adapter PUBLIC
     tv1_menu_core
-    SQLite3::SQLite3
+    ${TV1_SQLITE_TARGET}
 )
 # Compile TV1 screens with the real TV3 Auth
 add_library(tv1_app_bridge STATIC

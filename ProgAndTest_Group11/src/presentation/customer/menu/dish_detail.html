@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NutriBite – Dish Details (Figure 4)</title>
+  <link rel="stylesheet" href="../../assets/css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand-logo" href="menu.html">Nutri<span>Bite</span></a>
+
+    <nav class="nav-pill" aria-label="Main navigation">
+      <a href="menu.html">Home</a>
+      <a href="menu.html" class="active">Menu</a>
+      <a href="../cart/cart.html">Cart</a>
+      <a href="../orders/history.html">Orders</a>
+      <a href="../../admin/dishes/manage_dishes.html">Admin</a>
+    </nav>
+
+    <div class="header-actions">
+      <a class="icon-circle" href="menu.html" title="Back to search">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+      </a>
+      <select id="roleSwitcher" hidden aria-hidden="true"><option value="guest">Guest</option><option value="customer">Customer</option><option value="admin">Admin</option></select>
+      <a id="headerAvatar" class="avatar-circle" href="../account/profile.html" title="Account">U</a>
+      <button type="button" class="cart-pill" id="cartBadge" onclick="openCartDrawer()">0 items</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <a class="back-link" href="menu.html">&lt; Back to menu</a>
+    <div id="detailMount"></div>
+  </main>
+
+  <!-- Cart Drawer Preview -->
+  <div id="cartDrawer" class="drawer-backdrop" onclick="if(event.target===this) closeCartDrawer()">
+    <div class="drawer-panel">
+      <div class="modal-head" style="margin-bottom:4px;">
+        <h2 class="modal-title" style="font-size:20px;">Shopping Cart</h2>
+        <button class="modal-close" type="button" onclick="closeCartDrawer()">&times;</button>
+      </div>
+      <div id="cartDrawerItems" class="drawer-items"></div>
+      <div class="drawer-footer">
+        <div class="drawer-total-row">
+          <span>Subtotal</span>
+          <span id="cartDrawerTotal">0 VND</span>
+        </div>
+        <button type="button" class="btn-orange-lg" style="width:100%;" onclick="location.href='../checkout/checkout.html'">Proceed to Checkout</button>
+        <div class="drawer-note">Review your cart before placing an order.</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="../../assets/js/app.js"></script>
+  <script>
+    const IMG_BASE = "../../assets/img/";
+    const params = new URLSearchParams(window.location.search);
+    const code = (params.get("code") || "MN06").trim().toUpperCase();
+    const dishes = loadDishes();
+    const dish = dishes.find(d => d.code.toUpperCase() === code && d.status !== "DISCONTINUED");
+    const mount = document.getElementById("detailMount");
+
+    updateCartBadge();
+    syncHeaderRoleUI();
+
+    if (!dish) {
+      mount.innerHTML = `
+        <div class="empty-state">
+          <div>Dish not found</div>
+          <div class="empty-actions">
+            <a class="btn-orange" href="menu.html" style="display:inline-block;">Back to Menu</a>
+          </div>
+        </div>`;
+    } else {
+      // Opening dish details increments views by exactly 1 (Use-case View Dish Details)
+      dish.views = (Number(dish.views) || 0) + 1;
+      saveDishes(dishes);
+
+      const finalPrice = priceAfterDiscount(dish.price, dish.discount);
+      const isSold = dish.status === "SOLD_OUT";
+      const imgSrc = resolveDishImage(dish, IMG_BASE, true);
+
+      mount.innerHTML = `
+        <section class="detail-card">
+          <div class="detail-photo">
+            <img src="${imgSrc}" alt="${escapeHtml(dish.name)}" />
+          </div>
+
+          <div>
+            <div class="detail-top">
+              <div>
+                <h1 class="detail-title">${escapeHtml(dish.name)}</h1>
+                <div class="detail-meta">Dish ID: #${escapeHtml(dish.code)} &nbsp;|&nbsp; Category: ${escapeHtml(categoryName(dish.category_id))}</div>
+              </div>
+              <span class="${statusBadgeClass(dish.status)}">${statusLabel(dish.status)}</span>
+            </div>
+
+            <div class="detail-price-row">
+              <span class="detail-price">${formatVnd(finalPrice)}</span>
+              ${dish.discount > 0 ? `<span class="price-old" style="font-size:19px;">${formatVnd(dish.price)}</span><span class="badge-discount" style="font-size:13px; padding:5px 14px;">${dish.discount}% OFF</span>` : ""}
+            </div>
+
+            <div class="detail-stats">Views: ${dish.views} &nbsp;|&nbsp; Ordered: ${dish.sold}</div>
+
+            <div class="desc-label">Short description</div>
+            <p class="desc-text">${escapeHtml(dish.description || "—")}</p>
+
+            <div class="desc-label">Full description</div>
+            <p class="desc-text">${escapeHtml(dish.detail || "—")}</p>
+
+            <div class="detail-actions">
+              <div class="qty-box">
+                <button type="button" onclick="stepQty(-1)" ${isSold ? "disabled" : ""}>-</button>
+                <input type="text" id="qtyInput" value="1" ${isSold ? "disabled" : ""} aria-label="Quantity" />
+                <button type="button" onclick="stepQty(1)" ${isSold ? "disabled" : ""}>+</button>
+              </div>
+              ${isSold
+                ? `<button type="button" class="btn-disabled" style="flex:1; height:54px;" onclick="showToast('This dish is sold out.')">Sold Out</button>`
+                : `<button type="button" class="btn-orange-lg" onclick="handleAdd()">Add to Cart</button>`}
+            </div>
+          </div>
+        </section>`;
+    }
+
+    function stepQty(delta) {
+      const inp = document.getElementById("qtyInput");
+      const v = parseInt(inp.value, 10) || 1;
+      inp.value = Math.max(1, v + delta);
+    }
+
+    function handleAdd() {
+      const raw = document.getElementById("qtyInput").value.trim();
+      if (!/^[1-9]\d*$/.test(raw)) {
+        showToast("Quantity must be a positive whole number.");
+        return;
+      }
+      if (addDishToCart(dish.code, parseInt(raw, 10))) {
+        showToast("Added to cart.");
+      }
+    }
+
+    document.getElementById("roleSwitcher").addEventListener("change", e => {
+      setRole(e.target.value);
+      syncHeaderRoleUI();
+      showToast(`Switched role to ${e.target.value.toUpperCase()}.`);
+    });
+  </script>
+</body>
+</html>

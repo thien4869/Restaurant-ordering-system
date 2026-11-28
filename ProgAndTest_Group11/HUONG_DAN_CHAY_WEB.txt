@@ -1,0 +1,19 @@
+NUTRIBITE - GROUP 11 | FRONTEND PROTOTYPE
+
+1. Giai nen toan bo ZIP. Mo thu muc NutriBite trong VS Code.
+2. Khuyen nghi dung Live Server: chuot phai index.html > Open with Live Server.
+   Hoac chay lenh: python -m http.server 8000
+   Tren Windows co the chay: py -m http.server 8000
+   Mo http://localhost:8000/index.html (khong mo file HTML bang file://).
+3. Dang nhap tai khoan mau (chi dung du lieu gia lap):
+   Customer: customer@demo.com / Customer12345
+   Administrator: admin@demo.com / Admin12345
+   Chon dung Account type tren trang Sign in.
+4. Demo: Customer sign in > Menu > Add to Cart > Cart > Checkout > Place order
+   > Order history. Sign out > Admin sign in > Orders > Update status.
+   Sign out > Customer sign in > Orders > Track order.
+5. Du lieu demo luu trong localStorage cua cung trinh duyet va cung dia chi/port.
+   Khong nhap du lieu ca nhan that. Khong co thanh toan that hay email reset that.
+6. Day la frontend prototype, chua ket noi backend C++ hay database SQLite.
+   Khong thay the C++ services, repository, CMake, SQL va test goc cua nhom.
+7. Xem README.md de biet cau truc va trang thai kiem thu.
