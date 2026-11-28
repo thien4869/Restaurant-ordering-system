@@ -4,6 +4,8 @@
 #include <boost/json/src.hpp>
 #include <fstream>
 #include <filesystem>
+#include <cstdlib>
+#include "AccountApi.h"
 #include <sstream>
 #include <iostream>
 #include <map>
@@ -159,6 +161,8 @@ int main(int argc,char** argv) {
         SqliteDatabase db(test?":memory:":(argc>1?argv[1]:"restaurant_menu.db")); initialize(db);
         MenuRepository repo(db); MenuService service(repo);
         if(test) { selfTest(service); return 0; }
+        const char* adminPassword=std::getenv("NUTRIBITE_ADMIN_PASSWORD");
+        nb::AccountApi accounts(adminPassword?adminPassword:"");
         int port=argc>2?positive(argv[2]):8080; if(port>65535) throw std::invalid_argument("Invalid port");
         boost::asio::io_context io; tcp::acceptor acceptor(io,{boost::asio::ip::make_address("127.0.0.1"),static_cast<unsigned short>(port)});
         std::cout << "Menu API listening on http://127.0.0.1:" << port << std::endl;
@@ -169,7 +173,8 @@ int main(int argc,char** argv) {
             if(!ec) {
                 auto& req=parser.get();
                 try {
-                    auto res=req.target().starts_with("/api/")?route(service,req):web(req);
+                    auto res=req.target().starts_with("/api/account/")?accounts.handle(req):
+                        req.target().starts_with("/api/")?route(service,req):web(req);
                     http::write(socket,res,ec);
                 } catch(const std::exception& e) {
                     std::cerr << e.what() << '\n';
