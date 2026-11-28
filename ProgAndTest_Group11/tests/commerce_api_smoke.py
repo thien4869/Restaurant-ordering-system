@@ -145,7 +145,61 @@ def main():
                 with urlopen(base+"/src/presentation/customer/"+path,timeout=5) as res:
                     html=res.read().decode()
                     assert "commerce-api.js" in html and "group11.js" not in html
-            print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation, admin orders)")
+            # TV5: live account list/search/pagination, edit, soft deletion and order retention.
+            a=login("a@example.com"); b=login("b@example.com")
+            users=call("admin/users",token=admin)
+            assert users["total_items"]==3
+            customer=next(u for u in users["items"] if u["email"]=="a@example.com")
+            admin_user=next(u for u in users["items"] if u["role"]=="admin")
+            user_path="admin/users/"+str(customer["id"])
+            admin_path="admin/users/"+str(admin_user["id"])
+            assert set(customer)=={"id","email","name","phone","role"}
+            call("admin/users",expected=401)
+            call("admin/users",token=a,expected=403)
+            call(user_path,"PATCH",dict(name="Denied",phone="0901111111"),a,403)
+            call(user_path,"DELETE",token=b,expected=403)
+            call(admin_path,"DELETE",token=admin,expected=403)
+            call(admin_path,"PATCH",dict(name="No",phone="0901111111"),admin,403)
+            assert call("admin/users?q=A%40EXAMPLE.COM",token=admin)["total_items"]==1
+            assert call("admin/users?page=2",token=admin)["items"]==[]
+            call("admin/users?page=0",token=admin,expected=400)
+            call(user_path,"PATCH",dict(name="Bad",phone="123"),admin,400)
+            call(user_path,"PATCH",dict(name="Bad",phone="0901111111",role="admin"),admin,400)
+            changed=call(user_path,"PATCH",dict(name="TV5 Edited",phone="0901111111"),admin)
+            assert changed["name"]=="TV5 Edited" and call("account/me",token=a)["phone"]=="0901111111"
+            assert call("admin/users?q=TV5%20Edited",token=admin)["total_items"]==1
+            # Create nine extra customers to force a second page.
+            for i in range(9):
+                call("account/register","POST",dict(name="Page User",email=f"page{i}@example.com",phone="0901234567",
+                     password="CustomerOnly123!",confirm="CustomerOnly123!"),expected=201)
+            assert len(call("admin/users?page=1",token=admin)["items"])==10
+            assert len(call("admin/users?page=2",token=admin)["items"])==2
+            # Restart before deletion to verify the edit was durable.
+            proc.terminate(); proc.wait(timeout=5)
+            proc=start(); ready(proc)
+            admin=login("admin@demo.com",env["NUTRIBITE_ADMIN_PASSWORD"],"admin")
+            a=login("a@example.com")
+            assert call("account/me",token=a)["name"]=="TV5 Edited"
+            call(user_path,"DELETE",token=admin)
+            call(user_path,token=admin,expected=404)
+            call(user_path,"DELETE",token=admin,expected=404)
+            call("account/me",token=a,expected=401)
+            call("cart",token=a,expected=401)
+            call("account/login","POST",dict(email="a@example.com",password="CustomerOnly123!",role="customer"),expected=401)
+            assert call("admin/users?q=a%40example.com",token=admin)["total_items"]==0
+            assert call("admin/orders/"+online["order_id"],token=admin)["customer_email"]=="a@example.com"
+            proc.terminate(); proc.wait(timeout=5)
+            proc=start(); ready(proc)
+            admin=login("admin@demo.com",env["NUTRIBITE_ADMIN_PASSWORD"],"admin")
+            assert call("admin/users",token=admin)["total_items"]==11
+            call("account/login","POST",dict(email="a@example.com",password="CustomerOnly123!",role="customer"),expected=401)
+            call("account/register","POST",dict(email="a@example.com",name="Again",phone="0901234567",
+                 password="CustomerOnly123!",confirm="CustomerOnly123!"),expected=409)
+            assert call("admin/orders/"+online["order_id"],token=admin)["status"]=="COMPLETED"
+            with urlopen(base+"/src/presentation/admin/users/manage_users.html",timeout=5) as res:
+                html=res.read().decode()
+                assert "admin-users-api.js" in html and "group11.js" not in html
+            print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation, admin orders, admin users)")
         finally:
             proc.terminate(); proc.wait(timeout=5)
 

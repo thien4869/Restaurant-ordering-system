@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include "../services/AccountService.h"
+#include "../services/UserAdminService.h"
 #include "AccountStore.h"
 
 namespace nb {
@@ -56,6 +57,7 @@ class AccountApi {
     AccountStore store;
     UserRepository repo;
     AccountService service{repo, hashPassword, verifyPassword};
+    UserAdminService adminService{repo};
     std::map<std::string,Session> sessions;
     static Response reply(const Request& req, http::status status, const json::value& data) {
         Response res{status, req.version()}; res.set(http::field::content_type,"application/json; charset=utf-8");
@@ -90,13 +92,112 @@ class AccountApi {
     }
     void prune() {
         for(auto it=sessions.begin();it!=sessions.end();) {
-            if(it->second.expires<=Clock::now() || !repo.findByEmail(it->second.email)) it=sessions.erase(it); else ++it;
+            const auto* u=repo.findByEmail(it->second.email);
+            if(it->second.expires<=Clock::now() || !u || store.deleted(u->id)) it=sessions.erase(it); else ++it;
         }
     }
     User* user(const Request& req) {
         auto it=sessions.find(token(req));
         if(it==sessions.end() || it->second.expires<=Clock::now()) return nullptr;
-        return repo.findByEmail(it->second.email);
+        auto* u=repo.findByEmail(it->second.email);
+        return u && !store.deleted(u->id)?u:nullptr;
+    }
+    static std::string decodeQuery(const std::string& value) {
+        std::string out;
+        auto digit=[](char c)->int {
+            if(c>='0'&&c<='9')return c-'0';
+            if(c>='a'&&c<='f')return c-'a'+10;
+            if(c>='A'&&c<='F')return c-'A'+10;
+            return -1;
+        };
+        for(size_t i=0;i<value.size();++i) {
+            char c=value[i];
+            if(c=='%') {
+                if(i+2>=value.size()||digit(value[i+1])<0||digit(value[i+2])<0)
+                    throw std::invalid_argument("Invalid query encoding");
+                c=static_cast<char>(digit(value[i+1])*16+digit(value[i+2]));i+=2;
+            } else if(c=='+') c=' ';
+            if(static_cast<unsigned char>(c)<32 || c==127) throw std::invalid_argument("Invalid search text");
+            out+=c;
+        }
+        if(out.size()>100) throw std::invalid_argument("Search too long");
+        return out;
+    }
+    static int positiveInt(const std::string& n) {
+        if(n.empty() || n.size()>9 || n.find_first_not_of("0123456789")!=std::string::npos)
+            throw std::invalid_argument("Invalid positive integer");
+        int value=std::stoi(n);
+        if(value<1) throw std::invalid_argument("Invalid positive integer");
+        return value;
+    }
+    json::object usersPage(const Auth& auth,const std::string& path) {
+        std::string q; int page=1;
+        std::map<std::string,std::string> params;
+        auto pos=path.find('?');
+        if(pos!=std::string::npos) {
+            size_t start=pos+1;
+            while(start<path.size()) {
+                auto end=path.find('&',start);
+                auto part=path.substr(start,end==std::string::npos?end:end-start);
+                auto eq=part.find('=');
+                if(eq==std::string::npos || !params.emplace(part.substr(0,eq),part.substr(eq+1)).second)
+                    throw std::invalid_argument("Invalid query");
+                if(end==std::string::npos) break;
+                start=end+1;
+            }
+        }
+        for(const auto& kv:params) {
+            if(kv.first=="q")q=decodeQuery(kv.second);
+            else if(kv.first=="page")page=positiveInt(kv.second);
+            else throw std::invalid_argument("Unknown users parameter");
+        }
+        // Reuse TV5 list/search; apply visibility before pagination.
+        auto users=q.empty()?adminService.getAllUsers(auth):adminService.searchUsers(auth,q);
+        users.erase(std::remove_if(users.begin(),users.end(),[&](const User& u){return store.deleted(u.id);}),users.end());
+        std::sort(users.begin(),users.end(),[](const User& a,const User& b){return a.id<b.id;});
+        constexpr size_t limit=10;
+        size_t total=users.size(),start=static_cast<size_t>(page-1)*limit;
+        json::array items;
+        for(size_t i=start;i<total && i-start<limit;++i) items.push_back(publicUser(users[i]));
+        return {{"items",std::move(items)},{"page",page},{"page_size",limit},{"total_items",total},{"total_pages",(total+limit-1)/limit}};
+    }
+    Response manageUsers(const Request& req,const std::string& path) {
+        auto error=[&](http::status code,const std::string& message){return reply(req,code,json::object{{"error",message}});};
+        const auto* actor=user(req);
+        if(!actor) return error(http::status::unauthorized,"Sign in required");
+        if(actor->role!="admin") return error(http::status::forbidden,"Administrator account required");
+        Auth auth;auth.login(*actor);
+        if(path=="/api/admin/users" || path.compare(0,17,"/api/admin/users?")==0) {
+            if(req.method()!=http::verb::get)return error(http::status::method_not_allowed,"GET required");
+            return reply(req,http::status::ok,usersPage(auth,path));
+        }
+        const std::string prefix="/api/admin/users/";
+        if(path.compare(0,prefix.size(),prefix)!=0)return error(http::status::not_found,"Unknown user route");
+        int id=positiveInt(path.substr(prefix.size()));
+        auto all=adminService.getAllUsers(auth);
+        auto it=std::find_if(all.begin(),all.end(),[&](const User& u){return u.id==id;});
+        if(it==all.end() || store.deleted(id))return error(http::status::not_found,"User not found");
+        if(req.method()==http::verb::get)return reply(req,http::status::ok,publicUser(*it));
+        if(req.method()!=http::verb::patch && req.method()!=http::verb::delete_)
+            return error(http::status::method_not_allowed,"GET, PATCH or DELETE required");
+        if(it->role!="customer")return error(http::status::forbidden,"Administrator accounts are protected");
+        if(req.method()==http::verb::patch) {
+            auto b=body(req);
+            for(const auto& kv:b)if(kv.key()!="name" && kv.key()!="phone")
+                throw std::invalid_argument("Only name and phone may be edited");
+            auto name=field(b,"name",100),phone=field(b,"phone",20);
+            validateProfile(name,phone);
+            if(!adminService.updateUser(auth,it->email,name,phone))
+                return error(http::status::not_found,"User not found");
+            try {store.updateProfile(it->email,name,phone);}
+            catch(...) {repo.updateUser(it->email,it->name,it->phone);throw;}
+            return reply(req,http::status::ok,publicUser(*repo.findByEmail(it->email)));
+        }
+        // Soft deletion deliberately differs from TV5's in-memory erase:
+        // historical orders retain a stable customer identity.
+        store.disable(id,actor->id);
+        prune();
+        return reply(req,http::status::ok,json::object{{"status","deleted"},{"id",id}});
     }
 public:
     const User* authenticatedUser(const Request& req) { prune(); return user(req); }
@@ -116,6 +217,8 @@ public:
         const std::string path(req.target());
         try {
             prune();
+            if(path=="/api/admin/users" || path.compare(0,17,"/api/admin/users?")==0 || path.compare(0,17,"/api/admin/users/")==0)
+                return manageUsers(req,path);
             if(path=="/api/account/register" && req.method()==http::verb::post) {
                 auto b=body(req); auto name=field(b,"name",100), phone=field(b,"phone",20), email=field(b,"email",100);
                 auto password=field(b,"password",128), confirm=field(b,"confirm",128); validateProfile(name,phone);
@@ -131,6 +234,8 @@ public:
             if(path=="/api/account/login" && req.method()==http::verb::post) {
                 auto b=body(req); auto email=field(b,"email",100), password=field(b,"password",128), role=field(b,"role",20);
                 if(role!="customer" && role!="admin") throw std::invalid_argument("Invalid role");
+                const auto* candidate=repo.findByEmail(email);
+                if(candidate && store.deleted(candidate->id)) return error(http::status::unauthorized,"Incorrect email, password or role");
                 Auth auth; std::string message;
                 bool ok=role=="admin"?service.adminLogin(email,password,auth,message):service.login(email,password,auth,message);
                 if(!ok) return error(http::status::unauthorized,"Incorrect email, password or role");

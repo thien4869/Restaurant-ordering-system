@@ -45,6 +45,23 @@ public:
             "name TEXT NOT NULL,phone TEXT NOT NULL,password_hash TEXT NOT NULL,"
             "role TEXT NOT NULL CHECK(role IN ('customer','admin')))",
             nullptr,nullptr,nullptr));
+        check(sqlite3_exec(db.get(),"PRAGMA foreign_keys=ON",nullptr,nullptr,nullptr));
+        check(sqlite3_exec(db.get(),
+            "CREATE TABLE IF NOT EXISTS api_deleted_accounts(user_id INTEGER PRIMARY KEY REFERENCES api_accounts(id),admin_id INTEGER NOT NULL REFERENCES api_accounts(id),deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+            nullptr,nullptr,nullptr));
+    }
+    bool deleted(int id) const {
+        auto s=prepare("SELECT 1 FROM api_deleted_accounts WHERE user_id=?");
+        check(sqlite3_bind_int(s.get(),1,id));
+        int rc=sqlite3_step(s.get());
+        if(rc==SQLITE_ROW) return true;
+        if(rc==SQLITE_DONE) return false;
+        throw std::runtime_error("Account status read failed");
+    }
+    void disable(int id,int adminId) const {
+        // Keep identity for historical orders and prevent reuse of its email/ID.
+        auto s=prepare("INSERT INTO api_deleted_accounts(user_id,admin_id) VALUES(?,?)");
+        check(sqlite3_bind_int(s.get(),1,id)); check(sqlite3_bind_int(s.get(),2,adminId)); write(s.get());
     }
     void load(UserRepository& repo) const {
         auto stmt=prepare("SELECT id,email,name,phone,password_hash,role FROM api_accounts ORDER BY id");

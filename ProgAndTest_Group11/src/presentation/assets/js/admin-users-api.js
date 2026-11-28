@@ -1,0 +1,97 @@
+/* TV5 live account management. No localStorage demo data. */
+(() => {
+  'use strict';
+  const key='nutribite_api_token_v1',login='../../customer/account/login.html';
+  const workspace=document.getElementById('workspace'),mount=document.getElementById('usersMount');
+  const search=document.getElementById('userSearch'),dialog=document.getElementById('userDialog');
+  const form=document.getElementById('userForm'),output=document.getElementById('formMessage');
+  const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
+  const button=(text,fn)=>{const b=node('button',text,'btn-soft');b.type='button';b.addEventListener('click',fn);return b;};
+  const message=node('p','','web-message');message.setAttribute('role','alert');
+  const notify=(text,ok=false)=>{message.textContent=text;message.style.color=ok?'#15803d':'#b91c1c';};
+  async function api(path,method='GET',data){
+    const token=sessionStorage.getItem(key);
+    if(!token){location.replace(login);throw Error('Sign in required');}
+    const headers={Authorization:'Bearer '+token};
+    if(data!==undefined)headers['Content-Type']='application/json';
+    const res=await fetch('/api/'+path,{method,headers,body:data===undefined?undefined:JSON.stringify(data),cache:'no-store'});
+    const result=await res.json();
+    if(res.status===401){sessionStorage.removeItem(key);location.replace(login);}
+    if(!res.ok)throw Error(result.error||'Request failed');
+    return result;
+  }
+  document.querySelectorAll('.sidebar-link[href*="/dishes/"]').forEach(a=>a.remove());
+  document.querySelector('.web-footer').textContent='NutriBite · Group 11 · Live user administration';
+  const logout=document.querySelector('.sidebar-logout');logout.removeAttribute('onclick');
+  logout.addEventListener('click',async()=>{
+    logout.disabled=true;
+    try{await api('account/logout','POST');sessionStorage.removeItem(key);location.replace(login);}
+    catch(e){workspace.prepend(message);notify(e.message);logout.disabled=false;}
+  });
+  const close=form.querySelector('button[type=button]');close.removeAttribute('onclick');
+  close.addEventListener('click',()=>dialog.close());
+  form.elements.name.maxLength=100;
+  form.elements.phone.pattern='0[0-9]{8,10}';
+  search.maxLength=100;
+  let page=1,selected=null,serial=0,busy=false;
+  const controls=document.querySelector('.table-controls');
+  controls.append(button('Search',()=>load(1)));
+  async function load(n,preserveMessage=false){
+    const seq=++serial;
+    if(!preserveMessage)notify('');
+    try{
+      const data=await api('admin/users?q='+encodeURIComponent(search.value.trim())+'&page='+n);
+      if(seq!==serial)return;
+      if(n>1&&!data.items.length&&data.total_pages<n){await load(Math.max(1,data.total_pages),preserveMessage);return;}
+      page=n;
+      const card=node('div');card.append(message,node('p',data.total_items+' active accounts'));
+      const table=node('table',undefined,'admin-table'),head=node('thead'),hr=node('tr');
+      ['ID','Full name','Email','Phone','Role','Actions'].forEach(t=>hr.append(node('th',t)));
+      head.append(hr);table.append(head);
+      const body=node('tbody');
+      for(const u of data.items){
+        const tr=node('tr');
+        [u.id,u.name,u.email,u.phone,u.role].forEach(v=>tr.append(node('td',String(v))));
+        const td=node('td');
+        if(u.role==='customer'){
+          td.append(button('Edit',()=>edit(u)),button('Delete',async()=>{
+            if(busy||!confirm('Disable account '+u.email+'? Login will be blocked; order history is retained.'))return;
+            busy=true;
+            try{await api('admin/users/'+u.id,'DELETE');notify('Account deleted.',true);await load(page,true);}
+            catch(e){notify(e.message);}
+            finally{busy=false;}
+          }));
+        }else td.append(node('span','Protected'));
+        tr.append(td);body.append(tr);
+      }
+      table.append(body);const wrap=node('div');wrap.style.overflowX='auto';wrap.append(table);card.append(wrap);
+      if(!data.items.length)card.append(node('p','No users found.'));
+      if(page>1)card.append(button('Previous',()=>load(page-1)));
+      if(data.total_pages>1)card.append(node('p','Page '+page+' / '+data.total_pages));
+      if(page<data.total_pages)card.append(button('Next',()=>load(page+1)));
+      mount.replaceChildren(card);
+    }catch(e){if(seq===serial){mount.replaceChildren(message);notify(e.message);}}
+  }
+  function edit(u){
+    if(busy)return;
+    selected=u.id;form.elements.email.value=u.email;form.elements.name.value=u.name;form.elements.phone.value=u.phone;
+    output.textContent='';dialog.showModal();
+  }
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();if(busy||selected===null)return;
+    busy=true;const save=form.querySelector('button[type=submit]');save.disabled=true;close.disabled=true;
+    try{
+      await api('admin/users/'+selected,'PATCH',{name:form.elements.name.value,phone:form.elements.phone.value});
+      dialog.close();notify('User updated.',true);await load(page,true);
+    }catch(e){output.textContent=e.message;output.style.color='#b91c1c';}
+    finally{busy=false;save.disabled=false;close.disabled=false;}
+  });
+  search.addEventListener('keydown',e=>{if(e.key==='Enter')load(1);});
+  async function start(){
+    const u=await api('account/me');
+    if(u.role!=='admin')throw Error('Administrator account required');
+    document.getElementById('headerAvatar').title=u.email;
+    await load(1);
+  }
+  start().catch(e=>{const a=node('a','Return to sign in','btn-soft');a.href=login;workspace.replaceChildren(message,a);notify(e.message);});
+})();
