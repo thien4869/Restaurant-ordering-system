@@ -88,12 +88,32 @@
   <script>
     const PAGE_SIZE = 20;
     const IMG_BASE = "../../assets/img/";
+    const apiMode = window.NUTRIBITE_API_MODE === true;
+    if (apiMode) {
+      document.querySelectorAll('.nav-pill a[href]:not([href="menu.html"]), #headerAvatar, #cartBadge').forEach(el => el.hidden = true);
+      const note = document.createElement('p');
+      note.className = 'desc-text';
+      note.textContent = 'Live SQLite menu · Read-only preview. Cart, account and checkout are not connected yet.';
+      document.querySelector('main').prepend(note);
+    }
+    async function apiGet(path) {
+      const response = await fetch(path, { cache: 'no-store' });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error('Menu API request failed (' + response.status + ').');
+      return response.json();
+    }
+    function apiImage(dish, preferDetail = false) {
+      const safe = /^MN0[1-6]$/.test(dish.code) ? dish.code + '.jpg' : '';
+      return resolveDishImage({...dish, image: safe}, IMG_BASE, preferDetail);
+    }
+    let liveCategories = [];
+    let requestId = 0;
     const state = { categoryId: null, keyword: "", sort: "NEWEST", page: 1 };
 
     function renderTabs() {
       const wrap = document.getElementById("catTabs");
       const allBtn = `<button type="button" class="cat-tab ${!state.keyword && state.categoryId === null ? "active" : ""}" onclick="selectCategory(null)">All Dishes</button>`;
-      const catBtns = CATEGORIES.map(c =>
+      const catBtns = (apiMode ? liveCategories : CATEGORIES).map(c =>
         `<button type="button" class="cat-tab ${!state.keyword && state.categoryId === c.id ? "active" : ""}" onclick="selectCategory(${c.id})">${escapeHtml(c.name)}</button>`
       ).join("");
       wrap.innerHTML = allBtn + catBtns;
@@ -120,16 +140,37 @@
       }
     }
 
-    function render() {
-      renderTabs();
-      updateCartBadge();
-      syncHeaderRoleUI();
+    async function render() {
+      const id = ++requestId;
+      if (!apiMode) { renderTabs(); updateCartBadge(); syncHeaderRoleUI(); }
+      let slice, totalPages, emptyMsg = "";
+      const banner = document.getElementById("searchBanner");
+      if (apiMode) {
+        const query = new URLSearchParams({page: String(state.page), sort: state.sort});
+        if (state.keyword) query.set('q', state.keyword);
+        else if (state.categoryId !== null) query.set('category_id', String(state.categoryId));
+        const box = document.getElementById('messageBox');
+        box.style.display = 'block'; box.textContent = 'Loading menu…';
+        document.getElementById('dishGrid').replaceChildren();
+        document.getElementById('pagination').replaceChildren();
+        try {
+          const data = await apiGet('/api/menu?' + query);
+          if (id !== requestId) return;
+          if (!data || !Array.isArray(data.items) || !Array.isArray(data.categories)) throw new Error('Invalid menu response.');
+          liveCategories = data.categories; renderTabs();
+          slice = data.items; totalPages = Math.max(1, data.total_pages); state.page = data.page;
+          banner.classList.toggle('show', Boolean(state.keyword));
+          document.getElementById('searchBannerText').textContent = `Search results for "${state.keyword}" (${data.total_items} dishes found)`;
+          if (!slice.length) emptyMsg = data.message || 'No dishes found';
+        } catch (err) {
+          if (id === requestId) box.textContent = 'Cannot load live menu. Check that restaurant_api is running and retry.';
+          return;
+        }
+      } else {
 
       // Hide DISCONTINUED dishes for customers (Browse Menu / Search Dish rules)
       const visible = loadDishes().filter(d => d.status !== "DISCONTINUED");
       let list = visible;
-      let emptyMsg = "";
-      const banner = document.getElementById("searchBanner");
 
       if (state.keyword) {
         const kw = normalizeText(state.keyword);
@@ -162,10 +203,11 @@
         }
       });
 
-      const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+      totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
       if (state.page > totalPages) state.page = totalPages;
       if (state.page < 1) state.page = 1;
-      const slice = list.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
+      slice = list.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
+      }
 
       const grid = document.getElementById("dishGrid");
       const msgBox = document.getElementById("messageBox");
@@ -181,13 +223,13 @@
       } else {
         msgBox.style.display = "none";
         grid.innerHTML = slice.map(d => {
-          const finalPrice = priceAfterDiscount(d.price, d.discount);
+          const finalPrice = apiMode ? d.final_price : priceAfterDiscount(d.price, d.discount);
           const isSold = d.status === "SOLD_OUT";
-          const imgSrc = resolveDishImage(d, IMG_BASE, false);
+          const imgSrc = apiMode ? apiImage(d) : resolveDishImage(d, IMG_BASE, false);
           const oldHtml = d.discount > 0
             ? `<div class="price-old-row"><span class="price-old">${formatVnd(d.price)}</span><span class="badge-discount">${d.discount}% OFF</span></div>`
             : "";
-          const actionBtn = isSold
+          const actionBtn = apiMode ? `<button type="button" class="btn-disabled" disabled>${isSold ? "Sold Out" : "Cart coming soon"}</button>` : isSold
             ? `<button type="button" class="btn-disabled" disabled>Sold Out</button>`
             : `<button type="button" class="btn-orange" data-add="${escapeHtml(d.code)}">Add to Cart</button>`;
           return `
@@ -198,7 +240,7 @@
               <div class="dish-body">
                 <div>
                   <a class="dish-name" href="dish_detail.html?code=${encodeURIComponent(d.code)}">${escapeHtml(d.name)}</a>
-                  <div class="dish-cat">${escapeHtml(categoryName(d.category_id))}</div>
+                  <div class="dish-cat">${escapeHtml(apiMode ? d.category_name : categoryName(d.category_id))}</div>
                   <span class="${statusBadgeClass(d.status)}">${statusLabel(d.status)}</span>
                 </div>
                 <div class="dish-footer">
@@ -236,6 +278,7 @@
         showToast("Please enter a keyword.");
         return;
       }
+      state.categoryId = null;
       state.keyword = raw.trim();
       state.page = 1;
       render();
