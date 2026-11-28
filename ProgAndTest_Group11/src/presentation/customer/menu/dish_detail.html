@@ -56,14 +56,38 @@
   <script src="../../assets/js/app.js"></script>
   <script>
     const IMG_BASE = "../../assets/img/";
+    const apiMode = window.NUTRIBITE_API_MODE === true;
+    if (apiMode) {
+      document.querySelectorAll('.nav-pill a[href]:not([href="menu.html"]), #headerAvatar, #cartBadge').forEach(el => el.hidden = true);
+      const note = document.createElement('p');
+      note.className = 'desc-text';
+      note.textContent = 'Live SQLite menu · Read-only preview. Cart, account and checkout are not connected yet.';
+      document.querySelector('main').prepend(note);
+    }
+    async function apiGet(path) {
+      const response = await fetch(path, { cache: 'no-store' });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error('Menu API request failed (' + response.status + ').');
+      return response.json();
+    }
+    function apiImage(dish, preferDetail = false) {
+      const safe = /^MN0[1-6]$/.test(dish.code) ? dish.code + '.jpg' : '';
+      return resolveDishImage({...dish, image: safe}, IMG_BASE, preferDetail);
+    }
     const params = new URLSearchParams(window.location.search);
     const code = (params.get("code") || "MN06").trim().toUpperCase();
-    const dishes = loadDishes();
-    const dish = dishes.find(d => d.code.toUpperCase() === code && d.status !== "DISCONTINUED");
+    let dish;
     const mount = document.getElementById("detailMount");
-
-    updateCartBadge();
-    syncHeaderRoleUI();
+    async function renderDetail() {
+      const dishes = apiMode ? [] : loadDishes();
+      if (apiMode) {
+        mount.textContent = 'Loading dish…';
+        try { dish = await apiGet('/api/menu/' + encodeURIComponent(code)); }
+        catch (err) { mount.textContent = 'Cannot load live dish. Check the API server and retry.'; return; }
+      } else {
+        dish = dishes.find(d => d.code.toUpperCase() === code && d.status !== "DISCONTINUED");
+        updateCartBadge(); syncHeaderRoleUI();
+      }
 
     if (!dish) {
       mount.innerHTML = `
@@ -75,12 +99,11 @@
         </div>`;
     } else {
       // Opening dish details increments views by exactly 1 (Use-case View Dish Details)
-      dish.views = (Number(dish.views) || 0) + 1;
-      saveDishes(dishes);
+      if (!apiMode) { dish.views = (Number(dish.views) || 0) + 1; saveDishes(dishes); }
 
-      const finalPrice = priceAfterDiscount(dish.price, dish.discount);
+      const finalPrice = apiMode ? dish.final_price : priceAfterDiscount(dish.price, dish.discount);
       const isSold = dish.status === "SOLD_OUT";
-      const imgSrc = resolveDishImage(dish, IMG_BASE, true);
+      const imgSrc = apiMode ? apiImage(dish, true) : resolveDishImage(dish, IMG_BASE, true);
 
       mount.innerHTML = `
         <section class="detail-card">
@@ -92,7 +115,7 @@
             <div class="detail-top">
               <div>
                 <h1 class="detail-title">${escapeHtml(dish.name)}</h1>
-                <div class="detail-meta">Dish ID: #${escapeHtml(dish.code)} &nbsp;|&nbsp; Category: ${escapeHtml(categoryName(dish.category_id))}</div>
+                <div class="detail-meta">Dish ID: #${escapeHtml(dish.code)} &nbsp;|&nbsp; Category: ${escapeHtml(apiMode ? dish.category_name : categoryName(dish.category_id))}</div>
               </div>
               <span class="${statusBadgeClass(dish.status)}">${statusLabel(dish.status)}</span>
             </div>
@@ -112,17 +135,20 @@
 
             <div class="detail-actions">
               <div class="qty-box">
-                <button type="button" onclick="stepQty(-1)" ${isSold ? "disabled" : ""}>-</button>
-                <input type="text" id="qtyInput" value="1" ${isSold ? "disabled" : ""} aria-label="Quantity" />
-                <button type="button" onclick="stepQty(1)" ${isSold ? "disabled" : ""}>+</button>
+                <button type="button" onclick="stepQty(-1)" ${isSold || apiMode ? "disabled" : ""}>-</button>
+                <input type="text" id="qtyInput" value="1" ${isSold || apiMode ? "disabled" : ""} aria-label="Quantity" />
+                <button type="button" onclick="stepQty(1)" ${isSold || apiMode ? "disabled" : ""}>+</button>
               </div>
-              ${isSold
+              ${apiMode ? `<button type="button" class="btn-disabled" disabled>${isSold ? "Sold Out" : "Cart coming soon"}</button>` : isSold
                 ? `<button type="button" class="btn-disabled" style="flex:1; height:54px;" onclick="showToast('This dish is sold out.')">Sold Out</button>`
                 : `<button type="button" class="btn-orange-lg" onclick="handleAdd()">Add to Cart</button>`}
             </div>
           </div>
         </section>`;
     }
+
+    }
+    renderDetail();
 
     function stepQty(delta) {
       const inp = document.getElementById("qtyInput");
@@ -131,6 +157,7 @@
     }
 
     function handleAdd() {
+      if (apiMode || !dish) return;
       const raw = document.getElementById("qtyInput").value.trim();
       if (!/^[1-9]\d*$/.test(raw)) {
         showToast("Quantity must be a positive whole number.");
