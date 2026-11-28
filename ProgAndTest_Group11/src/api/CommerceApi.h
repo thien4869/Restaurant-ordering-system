@@ -1,0 +1,222 @@
+#pragma once
+#include "AccountApi.h"
+#include "services/MenuService.h"
+#include <sqlite3.h>
+#include <cstdint>
+#include <memory>
+#include <map>
+#include <stdexcept>
+#include <string>
+
+namespace nb {
+// C++ port of TV2 CartService, ShippingInfo and CheckoutService rules.
+// SQLite stores customer carts and immutable checkout snapshots.
+class CommerceApi {
+    struct DbClose { void operator()(sqlite3* p) const { if(p) sqlite3_close(p); } };
+    struct StmtClose { void operator()(sqlite3_stmt* p) const { if(p) sqlite3_finalize(p); } };
+    using Stmt=std::unique_ptr<sqlite3_stmt,StmtClose>;
+    std::unique_ptr<sqlite3,DbClose> db;
+    MenuService& menu;
+    AccountApi& accounts;
+    struct Conflict : std::runtime_error { using std::runtime_error::runtime_error; };
+    struct Missing : std::runtime_error { using std::runtime_error::runtime_error; };
+    void check(int rc) { if(rc!=SQLITE_OK) throw std::runtime_error("Commerce database error"); }
+    void exec(const char* sql) { check(sqlite3_exec(db.get(),sql,nullptr,nullptr,nullptr)); }
+    Stmt prepare(const char* sql) {
+        sqlite3_stmt* raw=nullptr; int rc=sqlite3_prepare_v2(db.get(),sql,-1,&raw,nullptr);
+        Stmt s(raw); check(rc); return s;
+    }
+    void bind(const Stmt& s,int i,int n) { check(sqlite3_bind_int(s.get(),i,n)); }
+    void bind(const Stmt& s,int i,const std::string& v) { check(sqlite3_bind_text(s.get(),i,v.data(),static_cast<int>(v.size()),SQLITE_TRANSIENT)); }
+    void done(const Stmt& s) { if(sqlite3_step(s.get())!=SQLITE_DONE) throw std::runtime_error("Commerce write failed"); }
+    static std::string col(const Stmt& s,int n) {
+        auto* v=sqlite3_column_text(s.get(),n);
+        if(!v) throw std::runtime_error("Invalid commerce row");
+        return std::string(reinterpret_cast<const char*>(v),sqlite3_column_bytes(s.get(),n));
+    }
+    static Response reply(const Request& req,http::status code,const json::value& value) {
+        Response res{code,req.version()}; res.set(http::field::content_type,"application/json; charset=utf-8");
+        res.set(http::field::cache_control,"no-store"); res.keep_alive(false);
+        res.body()=json::serialize(value); res.prepare_payload(); return res;
+    }
+    static json::object body(const Request& req) {
+        const std::string ct(req[http::field::content_type]);
+        if(ct!="application/json" && ct!="application/json; charset=utf-8") throw std::invalid_argument("JSON body required");
+        boost::system::error_code ec; auto v=json::parse(req.body(),ec);
+        if(ec || !v.is_object()) throw std::invalid_argument("Invalid JSON object");
+        return v.as_object();
+    }
+    static std::string field(const json::object& b,const char* key,size_t max,bool optional=false) {
+        auto* v=b.if_contains(key);
+        if(!v && optional) return {};
+        if(!v || !v->is_string()) throw std::invalid_argument(std::string("Invalid field: ")+key);
+        std::string s(v->as_string());
+        if(s.size()>max || s.find('\0')!=std::string::npos ||
+           (!optional && s.find_first_not_of(" \r\n\t")==std::string::npos))
+            throw std::invalid_argument(std::string("Invalid field: ")+key);
+        return s;
+    }
+    static int quantity(const json::object& b,bool allowZero) {
+        auto* v=b.if_contains("quantity");
+        if(!v || !v->is_int64() || v->as_int64()<(allowZero?0:1) || v->as_int64()>99)
+            throw std::invalid_argument("Quantity must be within allowed range (max 99)");
+        return static_cast<int>(v->as_int64());
+    }
+    static std::string code(const json::object& b) {
+        auto c=field(b,"code",20);
+        if(c.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")!=std::string::npos)
+            throw std::invalid_argument("Invalid product code");
+        return c;
+    }
+    // Browse TV1 catalog without incrementing dish views.
+    std::map<std::string,Product> catalog() {
+        std::map<std::string,Product> result;
+        for(int page=1;;++page) {
+            auto p=menu.browseMenu(std::nullopt,parseSortKey(""),page);
+            for(const auto& d:p.items) result.emplace(d.code,d);
+            if(page>=p.total_pages) break;
+        }
+        return result;
+    }
+    int existing(int user,const std::string& c) {
+        auto s=prepare("SELECT quantity FROM api_cart WHERE user_id=? AND code=?");
+        bind(s,1,user); bind(s,2,c); int rc=sqlite3_step(s.get());
+        if(rc==SQLITE_ROW) return sqlite3_column_int(s.get(),0);
+        if(rc==SQLITE_DONE) return 0;
+        throw std::runtime_error("Cart read failed");
+    }
+    void put(int user,const std::string& c,int qty,const std::string& note,bool add) {
+        if(qty==0) {
+            auto s=prepare("DELETE FROM api_cart WHERE user_id=? AND code=?");
+            bind(s,1,user); bind(s,2,c); done(s); return;
+        }
+        auto s=prepare(add?
+            "INSERT INTO api_cart(user_id,code,quantity,note) VALUES(?,?,?,?) ON CONFLICT(user_id,code) DO UPDATE SET quantity=excluded.quantity,note=CASE WHEN excluded.note='' THEN api_cart.note ELSE excluded.note END":
+            "UPDATE api_cart SET quantity=? WHERE user_id=? AND code=?");
+        if(add) { bind(s,1,user); bind(s,2,c); bind(s,3,qty); bind(s,4,note); }
+        else { bind(s,1,qty); bind(s,2,user); bind(s,3,c); }
+        done(s);
+    }
+    json::object cart(int user,const std::map<std::string,Product>& products) {
+        auto s=prepare("SELECT code,quantity,note FROM api_cart WHERE user_id=? ORDER BY code"); bind(s,1,user);
+        json::array items; int count=0; int64_t subtotal=0; bool available=true; int rc;
+        while((rc=sqlite3_step(s.get()))==SQLITE_ROW) {
+            auto c=col(s,0); int qty=sqlite3_column_int(s.get(),1); auto note=col(s,2);
+            auto it=products.find(c); bool ok=it!=products.end() && it->second.status=="AVAILABLE";
+            std::string name=it==products.end()?c:it->second.name;
+            int64_t price=it==products.end()?0:it->second.price;
+            int64_t unit=it==products.end()?0:it->second.final_price;
+            int64_t discount=it==products.end()?0:it->second.discount;
+            int64_t line=unit*qty;
+            items.push_back(json::object{{"code",c},{"name",name},{"price",price},{"discount",discount},{"final_price",unit},{"quantity",qty},{"line_total",line},{"note",note},{"available",ok}});
+            count+=qty; subtotal+=line; available=available&&ok;
+        }
+        if(rc!=SQLITE_DONE) throw std::runtime_error("Cart read failed");
+        return {{"items",std::move(items)},{"total_quantity",count},{"subtotal",subtotal},{"can_checkout",available&&count>0}};
+    }
+    static const json::object& locations() {
+        static const auto data=json::parse(u8"{\"TP. H\u1ed3 Ch\u00ed Minh\":{\"Qu\u1eadn 1\":[\"Ph\u01b0\u1eddng B\u1ebfn Ngh\u00e9\",\"Ph\u01b0\u1eddng B\u1ebfn Th\u00e0nh\",\"Ph\u01b0\u1eddng \u0110a Kao\"],\"Qu\u1eadn 3\":[\"Ph\u01b0\u1eddng V\u00f5 Th\u1ecb S\u00e1u\",\"Ph\u01b0\u1eddng 1\",\"Ph\u01b0\u1eddng 2\"],\"TP. Th\u1ee7 \u0110\u1ee9c\":[\"Ph\u01b0\u1eddng Linh Trung\",\"Ph\u01b0\u1eddng Th\u1ea3o \u0110i\u1ec1n\",\"Ph\u01b0\u1eddng Hi\u1ec7p B\u00ecnh Ch\u00e1nh\"]},\"H\u00e0 N\u1ed9i\":{\"Qu\u1eadn Ho\u00e0n Ki\u1ebfm\":[\"Ph\u01b0\u1eddng H\u00e0ng B\u1ea1c\",\"Ph\u01b0\u1eddng Tr\u00e0ng Ti\u1ec1n\",\"Ph\u01b0\u1eddng H\u00e0ng Gai\"],\"Qu\u1eadn C\u1ea7u Gi\u1ea5y\":[\"Ph\u01b0\u1eddng D\u1ecbch V\u1ecdng\",\"Ph\u01b0\u1eddng Mai D\u1ecbch\",\"Ph\u01b0\u1eddng Ngh\u0129a T\u00e2n\"]},\"\u0110\u00e0 N\u1eb5ng\":{\"Qu\u1eadn H\u1ea3i Ch\u00e2u\":[\"Ph\u01b0\u1eddng Th\u1ea1ch Thang\",\"Ph\u01b0\u1eddng H\u1ea3i Ch\u00e2u 1\"]}}").as_object();
+        return data;
+    }
+    static json::object checkout(const json::object& input,const json::object& basket) {
+        if(!basket.at("can_checkout").as_bool()) throw Conflict("Cart is empty or contains unavailable dishes");
+        auto name=field(input,"recipient",100), phone=field(input,"phone",20);
+        auto delivery=field(input,"delivery",20), payment=field(input,"payment",20);
+        auto note=field(input,"note",500,true);
+        if(phone.size()<9 || phone.size()>11 || phone[0]!='0' || phone.find_first_not_of("0123456789")!=std::string::npos)
+            throw std::invalid_argument("Phone must start with 0 and contain 9-11 digits");
+        if(delivery!="STANDARD" && delivery!="EXPRESS" && delivery!="PICKUP") throw std::invalid_argument("Invalid delivery method");
+        if(payment!="CASH" && payment!="ONLINE") throw std::invalid_argument("Invalid payment method");
+        auto simulation=field(input,"simulation",20,true);
+        if(payment=="ONLINE" && simulation!="success" && simulation!="failed") throw std::invalid_argument("Select simulated payment result");
+        int64_t subtotal=basket.at("subtotal").as_int64(), fee=0;
+        std::string address="Pickup at restaurant";
+        if(delivery!="PICKUP") {
+            auto province=field(input,"province",100), district=field(input,"district",100), ward=field(input,"ward",100), street=field(input,"street",250);
+            const auto* city=locations().if_contains(province);
+            if(!city) throw std::invalid_argument("Unsupported province");
+            const auto* area=city->as_object().if_contains(district);
+            bool valid=false;
+            if(area) for(const auto& w:area->as_array()) if(w.as_string()==ward) valid=true;
+            if(!valid) throw std::invalid_argument("District or ward does not match province");
+            bool inner=province==u8"TP. H\u1ed3 Ch\u00ed Minh" || province==u8"H\u00e0 N\u1ed9i";
+            fee=delivery=="STANDARD"?(subtotal>=300000?0:(inner?15000:30000)):(inner?30000:50000);
+            address=street+", "+ward+", "+district+", "+province;
+        }
+        return {{"recipient_name",name},{"phone",phone},{"full_address",address},{"delivery_type",delivery},
+                {"payment_method",payment},{"payment_status",payment=="CASH"?"UNPAID":(simulation=="success"?"PAID":"FAILED")},
+                {"payment_simulated",payment=="ONLINE"},{"status","NEW"},{"note",note},{"subtotal",subtotal},
+                {"shipping_fee",fee},{"total_amount",subtotal+fee},{"items",basket.at("items")}};
+    }
+public:
+    CommerceApi(const std::string& path,MenuService& service,AccountApi& account):menu(service),accounts(account) {
+        sqlite3* raw=nullptr; int rc=sqlite3_open_v2(path.c_str(),&raw,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE,nullptr);
+        db.reset(raw); check(rc); check(sqlite3_busy_timeout(db.get(),3000));
+        exec("PRAGMA foreign_keys=ON");
+        exec("CREATE TABLE IF NOT EXISTS api_cart(user_id INTEGER NOT NULL REFERENCES api_accounts(id),code TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99),note TEXT NOT NULL DEFAULT '',PRIMARY KEY(user_id,code))");
+        exec("CREATE TABLE IF NOT EXISTS api_orders(order_id TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES api_accounts(id),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,payload TEXT NOT NULL)");
+        exec("CREATE INDEX IF NOT EXISTS api_orders_user ON api_orders(user_id)");
+    }
+    Response handle(const Request& req) {
+        auto error=[&](http::status status,const std::string& s){return reply(req,status,json::object{{"error",s}});};
+        try {
+            const auto* u=accounts.authenticatedUser(req);
+            if(!u) return error(http::status::unauthorized,"Sign in required");
+            if(u->role!="customer") return error(http::status::forbidden,"Customer account required");
+            int uid=u->id; std::string path(req.target());
+            auto method=req.method();
+            if(path=="/api/checkout/locations" && method==http::verb::get) return reply(req,http::status::ok,locations());
+            const std::string prefix="/api/orders/";
+            if(path.compare(0,prefix.size(),prefix)==0 && method==http::verb::get) {
+                auto id=path.substr(prefix.size());
+                auto s=prepare("SELECT payload,created_at FROM api_orders WHERE order_id=? AND user_id=?");
+                bind(s,1,id); bind(s,2,uid); int rc=sqlite3_step(s.get());
+                if(rc==SQLITE_DONE) throw Missing("Order not found");
+                if(rc!=SQLITE_ROW) throw std::runtime_error("Order read failed");
+                auto data=json::parse(col(s,0)).as_object(); data["created_at"]=col(s,1);
+                return reply(req,http::status::ok,data);
+            }
+            if(path=="/api/cart" && method==http::verb::get) return reply(req,http::status::ok,cart(uid,catalog()));
+            if(path=="/api/cart/items" && (method==http::verb::post || method==http::verb::patch || method==http::verb::delete_)) {
+                auto b=body(req); auto c=code(b); auto products=catalog(); int old=existing(uid,c);
+                if(method==http::verb::post) {
+                    auto it=products.find(c);
+                    if(it==products.end() || it->second.status!="AVAILABLE") throw Conflict("Dish unavailable");
+                    int qty=old+quantity(b,false);
+                    if(qty>99) throw std::invalid_argument("Maximum 99 per dish");
+                    put(uid,c,qty,field(b,"note",250,true),true);
+                } else {
+                    if(!old) throw Missing("Dish not in cart");
+                    int qty=method==http::verb::delete_?0:quantity(b,true);
+                    if(qty>old) {
+                        auto it=products.find(c);
+                        if(it==products.end() || it->second.status!="AVAILABLE") throw Conflict("Dish unavailable");
+                    }
+                    put(uid,c,qty,"",false);
+                }
+                return reply(req,http::status::ok,cart(uid,products));
+            }
+            if((path=="/api/checkout/quote" || path=="/api/checkout") && method==http::verb::post) {
+                auto b=body(req); auto products=catalog();
+                if(path=="/api/checkout/quote") return reply(req,http::status::ok,checkout(b,cart(uid,products)));
+                exec("BEGIN IMMEDIATE");
+                try {
+                    auto order=checkout(b,cart(uid,products));
+                    auto id="ORD-"+randomHex(16); order["order_id"]=id;
+                    order["transaction_id"]=nullptr;
+                    if(order.at("payment_status").as_string()=="PAID") order["transaction_id"]="SIM-"+randomHex(16);
+                    { auto s=prepare("INSERT INTO api_orders(order_id,user_id,payload) VALUES(?,?,?)");
+                      bind(s,1,id); bind(s,2,uid); bind(s,3,json::serialize(order)); done(s); }
+                    { auto s=prepare("DELETE FROM api_cart WHERE user_id=?"); bind(s,1,uid); done(s); }
+                    exec("COMMIT");
+                    return reply(req,http::status::created,order);
+                } catch(...) { sqlite3_exec(db.get(),"ROLLBACK",nullptr,nullptr,nullptr); throw; }
+            }
+            return error(http::status::not_found,"Unknown commerce route or method");
+        } catch(const Missing& e) { return error(http::status::not_found,e.what()); }
+          catch(const Conflict& e) { return error(http::status::conflict,e.what()); }
+          catch(const std::invalid_argument& e) { return error(http::status::bad_request,e.what()); }
+          catch(const std::exception&) { return error(http::status::internal_server_error,"Unable to process cart or checkout"); }
+    }
+};
+}

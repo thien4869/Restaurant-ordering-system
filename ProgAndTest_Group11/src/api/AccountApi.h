@@ -99,6 +99,7 @@ class AccountApi {
         return repo.findByEmail(it->second.email);
     }
 public:
+    const User* authenticatedUser(const Request& req) { prune(); return user(req); }
     // No hard-coded administrator password. Optional local bootstrap only.
     explicit AccountApi(const std::string& databasePath, const std::string& adminPassword = {}) : store(databasePath) {
         store.load(repo);

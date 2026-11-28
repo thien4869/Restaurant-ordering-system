@@ -1,0 +1,105 @@
+"""TV2 HTTP smoke test against a temporary SQLite database."""
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+def main():
+    exe = Path(sys.argv[1]).resolve()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    env = dict(os.environ, NUTRIBITE_ADMIN_PASSWORD="TestAdminOnly123!")
+    with tempfile.TemporaryDirectory() as tmp:
+        db = str(Path(tmp) / "test.db")
+        def start():
+            return subprocess.Popen([str(exe), db, str(port)], env=env,
+                cwd=Path(__file__).resolve().parents[1], stdout=subprocess.DEVNULL)
+        def call(path, method="GET", data=None, token=None, expected=200):
+            headers = {}
+            if data is not None: headers["Content-Type"] = "application/json"
+            if token: headers["Authorization"] = "Bearer " + token
+            req = Request(base + "/api/" + path, method=method, headers=headers,
+                          data=None if data is None else json.dumps(data).encode())
+            try:
+                with urlopen(req, timeout=5) as res:
+                    status, result = res.status, json.load(res)
+            except HTTPError as err:
+                status, result = err.code, json.load(err)
+            assert status == expected, (path, status, expected, result)
+            return result
+        def ready(proc):
+            for _ in range(100):
+                try:
+                    call("health")
+                    return
+                except OSError:
+                    if proc.poll() is not None: raise RuntimeError("Server exited")
+                    time.sleep(.05)
+            raise RuntimeError("Server did not start")
+        def login(email, password="CustomerOnly123!", role="customer"):
+            return call("account/login", "POST", dict(email=email,password=password,role=role))["token"]
+        def register(email):
+            call("account/register","POST",dict(email=email,name="Test User",phone="0901234567",
+                password="CustomerOnly123!",confirm="CustomerOnly123!"),expected=201)
+            return login(email)
+        proc=start()
+        try:
+            ready(proc)
+            a=register("a@example.com")
+            b=register("b@example.com")
+            admin=login("admin@demo.com",env["NUTRIBITE_ADMIN_PASSWORD"],"admin")
+            call("cart",expected=401)
+            call("cart",token=admin,expected=403)
+            assert call("cart",token=a)["total_quantity"]==0
+            call("cart/items","POST",{"code":"MN23","quantity":1},a,409)
+            call("cart/items","POST",{"code":"MN06","quantity":100},a,400)
+            call("cart/items","POST",{"code":"MN06","quantity":0},a,400)
+            c=call("cart/items","POST",{"code":"MN06","quantity":2,"price":1},a)
+            assert c["subtotal"]==158400
+            assert call("cart",token=b)["total_quantity"]==0
+            c=call("cart/items","PATCH",{"code":"MN06","quantity":3},a)
+            assert c["subtotal"]==237600
+            call("cart/items","POST",{"code":"MN26","quantity":1},a)
+            call("cart/items","DELETE",{"code":"MN26"},a)
+            proc.terminate(); proc.wait(timeout=5)
+            proc=start(); ready(proc); a=login("a@example.com"); b=login("b@example.com")
+            assert call("cart",token=a)["total_quantity"]==3
+            info=dict(recipient="Test",phone="0901234567",delivery="STANDARD",payment="CASH",
+                province="TP. Hồ Chí Minh",district="Quận 1",ward="Phường Bến Nghé",street="12 Nguyen Hue")
+            call("checkout","POST",dict(info,ward="bad"),a,400)
+            q=call("checkout/quote","POST",info,a)
+            assert q["total_amount"]==252600 and q["shipping_fee"]==15000
+            o=call("checkout","POST",dict(info,total_amount=1),a,201)
+            assert o["total_amount"]==252600 and o["payment_status"]=="UNPAID"
+            assert call("cart",token=a)["total_quantity"]==0
+            call("checkout","POST",info,a,409)
+            call("orders/"+o["order_id"],token=b,expected=404)
+            call("cart/items","POST",{"code":"MN06","quantity":4},a)
+            assert call("checkout/quote","POST",info,a)["shipping_fee"]==0
+            assert call("checkout/quote","POST",dict(info,delivery="EXPRESS"),a)["shipping_fee"]==30000
+            online=call("checkout","POST",dict(info,delivery="PICKUP",payment="ONLINE",simulation="success"),a,201)
+            assert online["shipping_fee"]==0 and online["payment_status"]=="PAID" and online["payment_simulated"]
+            call("cart/items","POST",{"code":"MN06","quantity":1},a)
+            failed=call("checkout","POST",dict(info,delivery="PICKUP",payment="ONLINE",simulation="failed"),a,201)
+            assert failed["payment_status"]=="FAILED" and failed["transaction_id"] is None
+            proc.terminate(); proc.wait(timeout=5)
+            proc=start(); ready(proc); a=login("a@example.com")
+            assert call("orders/"+o["order_id"],token=a)["total_amount"]==252600
+            for path in ("cart/cart.html","checkout/checkout.html","checkout/order_confirmation.html"):
+                with urlopen(base+"/src/presentation/customer/"+path,timeout=5) as res:
+                    html=res.read().decode()
+                    assert "commerce-api.js" in html and "group11.js" not in html
+            print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages)")
+        finally:
+            proc.terminate(); proc.wait(timeout=5)
+
+if __name__=="__main__":
+    main()

@@ -14,6 +14,7 @@
 #include "common/database/SqliteDatabase.h"
 #include "repositories/MenuRepository.h"
 #include "services/MenuService.h"
+#include "CommerceApi.h"
 
 namespace http = boost::beast::http;
 namespace json = boost::json;
@@ -117,10 +118,13 @@ static Response web(const Request& req) {
     std::string type;
     const std::string account="/src/presentation/customer/account/";
     const bool accountHtml=path==account+"login.html" || path==account+"register.html" || path==account+"profile.html";
-    bool html=path==menu || path==detail || accountHtml;
+    const bool commerceHtml=path=="/src/presentation/customer/cart/cart.html" ||
+        path=="/src/presentation/customer/checkout/checkout.html" ||
+        path=="/src/presentation/customer/checkout/order_confirmation.html";
+    bool html=path==menu || path==detail || accountHtml || commerceHtml;
     if(html) type="text/html; charset=utf-8";
     else if(path==assets+"css/style.css" || path==assets+"css/group11.css") type="text/css; charset=utf-8";
-    else if(path==assets+"js/app.js" || path==assets+"js/account-api.js") type="application/javascript; charset=utf-8";
+    else if(path==assets+"js/app.js" || path==assets+"js/account-api.js" || path==assets+"js/commerce-api.js") type="application/javascript; charset=utf-8";
     else if(path.compare(0,(assets+"img/").size(),assets+"img/")==0) {
         auto name=path.substr((assets+"img/").size());
         if(name.size()<5 || name.substr(name.size()-4)!=".jpg" || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")!=std::string::npos || name.find("..")!=std::string::npos) return fail();
@@ -134,21 +138,27 @@ static Response web(const Request& req) {
     std::ostringstream content; content<<in.rdbuf();
     Response res{http::status::ok,req.version()}; res.set(http::field::content_type,type); res.set(http::field::cache_control,"no-store");
     res.set("X-Content-Type-Options","nosniff"); res.keep_alive(false); res.body()=content.str();
-    if(accountHtml) {
+    if(accountHtml || commerceHtml) {
         // In server mode never load the localStorage demo account handlers.
         auto start=res.body().find("<script src=\"../../assets/js/app.js\">");
         auto last=res.body().find("<script src=\"../../assets/js/group11.js\">");
         if(start==std::string::npos || last==std::string::npos || last<start) throw std::runtime_error("Missing account script marker");
         auto end=res.body().find("</script>",last);
         if(end==std::string::npos) throw std::runtime_error("Missing account script end");
-        res.body().replace(start,end+9-start,"<script src=\"../../assets/js/account-api.js\"></script>");
+        res.body().replace(start,end+9-start,accountHtml?"<script src=\"../../assets/js/account-api.js\"></script>":"<script src=\"../../assets/js/commerce-api.js\"></script>");
         // Never submit credentials as a URL query if JavaScript cannot load.
-        if(path!=account+"profile.html") {
+        if(accountHtml && path!=account+"profile.html") {
             const std::string formMarker="<form class=\"web-form\" id=\"accountForm\">";
             auto form=res.body().find(formMarker);
             if(form==std::string::npos) throw std::runtime_error("Missing account form");
             const std::string endpoint=path==account+"login.html"?"login":"register";
             res.body().replace(form,formMarker.size(),"<form class=\"web-form\" id=\"accountForm\" method=\"post\" action=\"/api/account/"+endpoint+"\">");
+        }
+        if(commerceHtml && path.find("/checkout/checkout.html")!=std::string::npos) {
+            const std::string marker="<form class=\"web-form\" id=\"checkoutForm\">";
+            auto pos=res.body().find(marker);
+            if(pos==std::string::npos) throw std::runtime_error("Missing checkout form");
+            res.body().replace(pos,marker.size(),"<form class=\"web-form\" id=\"checkoutForm\" method=\"post\" action=\"/api/checkout\">");
         }
         auto demo=res.body().find("<div class=\"demo-note\">");
         if(demo!=std::string::npos) {
@@ -160,7 +170,7 @@ static Response web(const Request& req) {
     } else if(html) {
         auto marker=res.body().find("<script src=\"../../assets/js/app.js\"></script>");
         if(marker==std::string::npos) throw std::runtime_error("Missing web script marker");
-        res.body().insert(marker,"<script>window.NUTRIBITE_API_MODE=true;</script>\n");
+        res.body().insert(marker,"<script>window.NUTRIBITE_API_MODE=true;</script>\n<script src=\"../../assets/js/commerce-api.js\"></script>\n");
     }
     res.prepare_payload(); return res;
 }
@@ -189,6 +199,7 @@ int main(int argc,char** argv) {
         if(test) { selfTest(service); return 0; }
         const char* adminPassword=std::getenv("NUTRIBITE_ADMIN_PASSWORD");
         nb::AccountApi accounts(databasePath,adminPassword?adminPassword:"");
+        nb::CommerceApi commerce(databasePath,service,accounts);
         int port=argc>2?positive(argv[2]):8080; if(port>65535) throw std::invalid_argument("Invalid port");
         boost::asio::io_context io; tcp::acceptor acceptor(io,{boost::asio::ip::make_address("127.0.0.1"),static_cast<unsigned short>(port)});
         std::cout << "Menu API listening on http://127.0.0.1:" << port << std::endl;
@@ -200,6 +211,7 @@ int main(int argc,char** argv) {
                 auto& req=parser.get();
                 try {
                     auto res=req.target().starts_with("/api/account/")?accounts.handle(req):
+                        (req.target()=="/api/cart" || req.target().starts_with("/api/cart/") || req.target()=="/api/checkout" || req.target().starts_with("/api/checkout/") || req.target().starts_with("/api/orders/"))?commerce.handle(req):
                         req.target().starts_with("/api/")?route(service,req):web(req);
                     http::write(socket,res,ec);
                 } catch(const std::exception& e) {

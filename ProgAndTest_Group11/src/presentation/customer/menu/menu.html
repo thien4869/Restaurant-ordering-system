@@ -90,7 +90,10 @@
     const IMG_BASE = "../../assets/img/";
     const apiMode = window.NUTRIBITE_API_MODE === true;
     if (apiMode) {
-      document.querySelectorAll('.nav-pill a[href]:not([href="menu.html"]), #cartBadge').forEach(el => el.hidden = true);
+      document.querySelectorAll('.nav-pill a[href*="/orders/"], .nav-pill a[href*="/admin/"]').forEach(el => el.hidden = true);
+      const badge = document.getElementById('cartBadge');
+      badge.onclick = () => location.href = '../cart/cart.html';
+      window.NutriCommerce.refreshBadge();
       const accountLink = document.getElementById('headerAvatar');
       accountLink.textContent = 'Account';
       accountLink.className = 'btn-soft';
@@ -98,7 +101,7 @@
       accountLink.title = 'Sign in or manage your account';
       const note = document.createElement('p');
       note.className = 'desc-text';
-      note.textContent = 'Live SQLite menu · Account available. Cart and checkout are not connected yet.';
+      note.textContent = 'Live SQLite menu · Sign in to add dishes and place a demo order.';
       document.querySelector('main').prepend(note);
     }
     async function apiGet(path) {
@@ -234,7 +237,7 @@
           const oldHtml = d.discount > 0
             ? `<div class="price-old-row"><span class="price-old">${formatVnd(d.price)}</span><span class="badge-discount">${d.discount}% OFF</span></div>`
             : "";
-          const actionBtn = apiMode ? `<button type="button" class="btn-disabled" disabled>${isSold ? "Sold Out" : "Cart coming soon"}</button>` : isSold
+          const actionBtn = isSold
             ? `<button type="button" class="btn-disabled" disabled>Sold Out</button>`
             : `<button type="button" class="btn-orange" data-add="${escapeHtml(d.code)}">Add to Cart</button>`;
           return `
@@ -260,7 +263,7 @@
         }).join("");
       }
 
-      grid.querySelectorAll("[data-add]").forEach(b => b.addEventListener("click", () => { const d = loadDishes().find(x => x.code === b.dataset.add); if(d) quickAdd(d.code, d.name); }));
+      grid.querySelectorAll("[data-add]").forEach(b => b.addEventListener("click", async () => { if(apiMode) { b.disabled = true; try { await window.NutriCommerce.add(b.dataset.add,1); showToast("Added to cart."); } catch(e) { showToast(e.message); } finally { b.disabled=false; } } else { const d=loadDishes().find(x=>x.code===b.dataset.add); if(d) quickAdd(d.code,d.name); } }));
       const pag = document.getElementById("pagination");
       let pHtml = `<button type="button" class="page-btn" ${state.page <= 1 ? "disabled" : ""} onclick="goPage(${state.page - 1})">Prev</button>`;
       for (let i = 1; i <= totalPages; i++) {
