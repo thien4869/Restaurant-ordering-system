@@ -3,6 +3,7 @@
 #include <boost/asio.hpp>
 #include <boost/json/src.hpp>
 #include <fstream>
+#include <filesystem>
 #include <sstream>
 #include <iostream>
 #include <map>
@@ -100,6 +101,42 @@ static Response route(MenuService& service,const Request& req) {
       catch(const std::invalid_argument& e) { return error(http::status::bad_request,e.what()); }
       catch(const std::exception& e) { std::cerr << e.what() << '\n'; return error(http::status::internal_server_error,"Unable to process request"); }
 }
+// Serve only the two integrated menu pages and their static assets.
+static Response web(const Request& req) {
+    auto fail=[&](){return reply(req,http::status::not_found,json::object{{"error","Page not available in API preview"}});};
+    if(req.method()!=http::verb::get) return fail();
+    std::string path(req.target()); path=path.substr(0,path.find('?'));
+    const std::string menu="/src/presentation/customer/menu/menu.html";
+    const std::string detail="/src/presentation/customer/menu/dish_detail.html";
+    if(path=="/" || path=="/index.html") {
+        Response res{http::status::found,req.version()}; res.set(http::field::location,menu); res.keep_alive(false); res.prepare_payload(); return res;
+    }
+    const std::string assets="/src/presentation/assets/";
+    std::string type;
+    bool html=path==menu || path==detail;
+    if(html) type="text/html; charset=utf-8";
+    else if(path==assets+"css/style.css") type="text/css; charset=utf-8";
+    else if(path==assets+"js/app.js") type="application/javascript; charset=utf-8";
+    else if(path.compare(0,(assets+"img/").size(),assets+"img/")==0) {
+        auto name=path.substr((assets+"img/").size());
+        if(name.size()<5 || name.substr(name.size()-4)!=".jpg" || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")!=std::string::npos || name.find("..")!=std::string::npos) return fail();
+        type="image/jpeg";
+    } else return fail();
+    auto root=std::filesystem::canonical(std::filesystem::current_path()/"src/presentation");
+    auto file=std::filesystem::weakly_canonical(std::filesystem::current_path()/path.substr(1));
+    auto rel=file.lexically_relative(root);
+    if(rel.empty() || *rel.begin()==".." || !std::filesystem::is_regular_file(file)) return fail();
+    std::ifstream in(file,std::ios::binary); if(!in) return fail();
+    std::ostringstream content; content<<in.rdbuf();
+    Response res{http::status::ok,req.version()}; res.set(http::field::content_type,type); res.set(http::field::cache_control,"no-store");
+    res.set("X-Content-Type-Options","nosniff"); res.keep_alive(false); res.body()=content.str();
+    if(html) {
+        auto marker=res.body().find("<script src=\"../../assets/js/app.js\"></script>");
+        if(marker==std::string::npos) throw std::runtime_error("Missing web script marker");
+        res.body().insert(marker,"<script>window.NUTRIBITE_API_MODE=true;</script>\n");
+    }
+    res.prepare_payload(); return res;
+}
 static void selfTest(MenuService& service) {
     auto get=[&](const std::string& path){return route(service,Request{http::verb::get,path,11});};
     auto require=[](bool ok){if(!ok) throw std::runtime_error("API self-test failed");};
@@ -129,7 +166,17 @@ int main(int argc,char** argv) {
             tcp::socket socket(io); acceptor.accept(socket); boost::beast::flat_buffer buffer;
             http::request_parser<http::string_body> parser; parser.body_limit(4096); parser.header_limit(8192);
             boost::system::error_code ec; http::read(socket,buffer,parser,ec);
-            if(!ec) { auto res=route(service,parser.get()); http::write(socket,res,ec); }
+            if(!ec) {
+                auto& req=parser.get();
+                try {
+                    auto res=req.target().starts_with("/api/")?route(service,req):web(req);
+                    http::write(socket,res,ec);
+                } catch(const std::exception& e) {
+                    std::cerr << e.what() << '\n';
+                    auto res=reply(req,http::status::internal_server_error,json::object{{"error","Unable to serve page"}});
+                    http::write(socket,res,ec);
+                }
+            }
             socket.shutdown(tcp::socket::shutdown_both,ec);
         }
     } catch(const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
