@@ -58,7 +58,7 @@
     const IMG_BASE = "../../assets/img/";
     const apiMode = window.NUTRIBITE_API_MODE === true;
     if (apiMode) {
-      document.querySelectorAll('.nav-pill a[href*="/orders/"], .nav-pill a[href*="/admin/"]').forEach(el => el.hidden = true);
+      document.querySelectorAll('.nav-pill a[href*="/admin/"]').forEach(el => el.hidden = true);
       const badge = document.getElementById('cartBadge');
       badge.onclick = () => location.href = '../cart/cart.html';
       window.NutriCommerce.refreshBadge();

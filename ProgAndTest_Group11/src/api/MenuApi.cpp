@@ -120,7 +120,9 @@ static Response web(const Request& req) {
     const bool accountHtml=path==account+"login.html" || path==account+"register.html" || path==account+"profile.html";
     const bool commerceHtml=path=="/src/presentation/customer/cart/cart.html" ||
         path=="/src/presentation/customer/checkout/checkout.html" ||
-        path=="/src/presentation/customer/checkout/order_confirmation.html";
+        path=="/src/presentation/customer/checkout/order_confirmation.html" ||
+        path=="/src/presentation/customer/orders/history.html" ||
+        path=="/src/presentation/customer/orders/order_detail.html";
     bool html=path==menu || path==detail || accountHtml || commerceHtml;
     if(html) type="text/html; charset=utf-8";
     else if(path==assets+"css/style.css" || path==assets+"css/group11.css") type="text/css; charset=utf-8";
@@ -211,7 +213,7 @@ int main(int argc,char** argv) {
                 auto& req=parser.get();
                 try {
                     auto res=req.target().starts_with("/api/account/")?accounts.handle(req):
-                        (req.target()=="/api/cart" || req.target().starts_with("/api/cart/") || req.target()=="/api/checkout" || req.target().starts_with("/api/checkout/") || req.target().starts_with("/api/orders/"))?commerce.handle(req):
+                        (req.target()=="/api/cart" || req.target().starts_with("/api/cart/") || req.target()=="/api/checkout" || req.target().starts_with("/api/checkout/") || req.target()=="/api/orders" || req.target().starts_with("/api/orders?") || req.target().starts_with("/api/orders/"))?commerce.handle(req):
                         req.target().starts_with("/api/")?route(service,req):web(req);
                     http::write(socket,res,ec);
                 } catch(const std::exception& e) {

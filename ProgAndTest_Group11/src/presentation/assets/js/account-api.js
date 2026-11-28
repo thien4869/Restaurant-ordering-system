@@ -23,7 +23,7 @@
     }
     return result;
   }
-  document.querySelectorAll('.nav-pill a[href*="/orders/"], .nav-pill a[href*="/admin/"], #cartBadge, .demo-note, a[href="forgot_password.html"]').forEach(el => el.remove());
+  document.querySelectorAll('.nav-pill a[href*="/admin/"], #cartBadge, .demo-note, a[href="forgot_password.html"]').forEach(el => el.remove());
   const links = document.querySelector('.auth-links');
   if (page === 'login' && links) links.replaceChildren(Object.assign(document.createElement('a'), {href: 'register.html', textContent: 'Create account'}));
   const footer = document.querySelector('.web-footer');

@@ -27,11 +27,11 @@
   async function add(code,quantity) { const c=await api('cart/items','POST',{code,quantity}); badge(c); return c; }
   window.NutriCommerce={add,refreshBadge};
   const page=document.body.dataset.page;
-  if(!['cart','checkout','order_confirmation'].includes(page)) return;
-  document.querySelectorAll('.nav-pill a[href*="/orders/"], .nav-pill a[href*="/admin/"]').forEach(el=>el.remove());
+  if(!['cart','checkout','order_confirmation','history','order_detail'].includes(page)) return;
+  document.querySelectorAll('.nav-pill a[href*="/admin/"]').forEach(el=>el.remove());
   const footer=document.querySelector('.web-footer');
-  if(footer) footer.textContent='NutriBite · Group 11 · Live cart and simulated checkout';
-  const mount=document.getElementById('cartMount')||document.getElementById('confirmationMount')||document.getElementById('checkoutSummary');
+  if(footer) footer.textContent='NutriBite · Group 11 · Live customer services';
+  const mount=document.getElementById('cartMount')||document.getElementById('confirmationMount')||document.getElementById('checkoutSummary')||document.getElementById('ordersMount')||document.getElementById('orderMount');
   const node=(tag,text,cls)=>{ const el=document.createElement(tag); if(text!==undefined) el.textContent=text; if(cls) el.className=cls; return el; };
   const link=(label,url)=>{ const a=node('a',label,'btn-soft'); a.href=url; return a; };
   const button=(label,handler)=>{ const b=node('button',label,'btn-soft'); b.type='button'; b.addEventListener('click',handler); return b; };
@@ -138,10 +138,84 @@
     const card=node('section',undefined,'web-card');
     card.append(node('h1','Order recorded'),node('h2',o.order_id),node('p','Order status: '+o.status),node('p','Payment: '+o.payment_status+(o.payment_simulated?' (simulation only)':'')),node('p','Delivery: '+o.full_address));
     appendItems(card,o.items);
-    card.append(node('p','Shipping: '+money(o.shipping_fee)),node('h2','Total: '+money(o.total_amount)),link('Back to menu',root+'menu/menu.html'));
+    card.append(node('p','Shipping: '+money(o.shipping_fee)),node('h2','Total: '+money(o.total_amount)),link('Back to menu',root+'menu/menu.html'),link('My orders',root+'orders/history.html'));
     if(o.payment_status==='FAILED') card.append(node('p','Simulated payment failed. No money was collected.'));
-    mount.replaceChildren(card); badge({total_quantity:0});
+    mount.replaceChildren(card); await refreshBadge();
   }
-  const work=page==='cart'?showCart():page==='checkout'?showCheckout():confirmation();
+  const statuses=['NEW','CONFIRMED','IN_TRANSIT','COMPLETED','CANCELED'];
+  function dateLabel(value) {
+    if(!value) return '';
+    const d=new Date(value.replace(' ','T')+'Z');
+    return Number.isNaN(d.getTime())?value:d.toLocaleString('vi-VN');
+  }
+  function detailLink(id) { return root+'orders/order_detail.html?code='+encodeURIComponent(id); }
+  async function history() {
+    const filter=document.getElementById('orderFilter');
+    for(const status of statuses) filter.append(new Option(status,status));
+    const search=node('input',undefined,'form-control');
+    search.type='search'; search.placeholder='Search order code'; search.maxLength=64;
+    search.setAttribute('aria-label','Search order code');
+    const controls=document.querySelector('.web-filter');
+    controls.append(search,button('Search',()=>load(1)));
+    let serial=0;
+    async function load(pageNo) {
+      const requestId=++serial;
+      const q=search.value.trim();
+      if(!/^[a-zA-Z0-9-]*$/.test(q)) {
+        mount.replaceChildren(message); error(Error('Search using letters, digits and hyphens.')); return;
+      }
+      try {
+        const result=await api('orders?status='+filter.value+'&q='+q+'&page='+pageNo);
+        if(requestId!==serial) return;
+        const card=node('section',undefined,'web-card');
+        card.append(node('h2',result.total_items+' orders'));
+        for(const o of result.items) {
+          const row=node('section',undefined,'web-card');
+          row.append(node('h3',o.order_id),node('p',dateLabel(o.created_at)),node('p','Status: '+o.status),
+            node('p','Payment: '+o.payment_status+(o.payment_simulated?' (simulation)':'')),
+            node('p','Total: '+money(o.total_amount)),link('View details',detailLink(o.order_id)));
+          card.append(row);
+        }
+        if(!result.items.length) card.append(node('p','No orders found.'));
+        if(result.page>1) card.append(button('Previous',()=>load(result.page-1)));
+        if(result.total_pages>1) card.append(node('p','Page '+result.page+' / '+result.total_pages));
+        if(result.page<result.total_pages) card.append(button('Next',()=>load(result.page+1)));
+        mount.replaceChildren(card);
+      } catch(e) { if(requestId===serial) {mount.replaceChildren(message);error(e);} }
+    }
+    filter.addEventListener('change',()=>load(1));
+    search.addEventListener('keydown',e=>{if(e.key==='Enter')load(1);});
+    await load(1); await refreshBadge();
+  }
+  async function orderDetail() {
+    const id=new URLSearchParams(location.search).get('code');
+    if(!id) throw Error('Order code required');
+    const path='orders/'+encodeURIComponent(id);
+    async function render(o) {
+      const card=node('section',undefined,'web-card');
+      card.append(node('h1','Order details'),node('h2',o.order_id),node('p','Placed: '+dateLabel(o.created_at)),
+        node('p','Status: '+o.status),node('p','Payment: '+o.payment_method+' / '+o.payment_status+(o.payment_simulated?' (simulation only)':'')),
+        node('p','Recipient: '+o.recipient_name),node('p','Phone: '+o.phone),node('p','Delivery: '+o.full_address));
+      if(o.note) card.append(node('p','Note: '+o.note));
+      appendItems(card,o.items);
+      card.append(node('p','Subtotal: '+money(o.subtotal)),node('p','Shipping: '+money(o.shipping_fee)),node('h2','Total: '+money(o.total_amount)),message);
+      message.textContent='';
+      if(o.canceled_at) card.append(node('p','Canceled: '+dateLabel(o.canceled_at)));
+      if(o.status==='CANCELED' && o.payment_simulated) card.append(node('p','Payment record is simulated. No real refund is needed.'));
+      if(o.status==='NEW') {
+        const cancel=button('Cancel order',async()=>{
+          if(!confirm('Cancel this order? This cannot be undone.')) return;
+          cancel.disabled=true;
+          try { await render(await api(path+'/cancel','POST',{})); }
+          catch(e) {error(e);cancel.disabled=false;}
+        });
+        card.append(cancel);
+      }
+      card.append(link('Back to my orders',root+'orders/history.html'));
+      mount.replaceChildren(card);
+    }
+    await render(await api(path)); await refreshBadge();
+  }
+  const work=page==='cart'?showCart():page==='checkout'?showCheckout():page==='history'?history():page==='order_detail'?orderDetail():confirmation();
   work.catch(e=>{mount.replaceChildren(message);error(e);mount.append(link('Return to menu',root+'menu/menu.html'));});
 })();

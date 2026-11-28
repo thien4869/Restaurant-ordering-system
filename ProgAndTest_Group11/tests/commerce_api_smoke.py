@@ -95,11 +95,29 @@ def main():
             proc.terminate(); proc.wait(timeout=5)
             proc=start(); ready(proc); a=login("a@example.com")
             assert call("orders/"+o["order_id"],token=a)["total_amount"]==252600
-            for path in ("cart/cart.html","checkout/checkout.html","checkout/order_confirmation.html"):
+            # TV3 history: owner scope, filtering, status transition and persistence.
+            b=login("b@example.com")
+            history=call("orders",token=a)
+            assert history["total_items"]==3 and len(history["items"])==3
+            assert call("orders",token=b)["total_items"]==0
+            assert call("orders?q="+o["order_id"],token=a)["total_items"]==1
+            assert call("orders?status=NEW",token=a)["total_items"]==3
+            call("orders?status=bad",token=a,expected=400)
+            call("orders?page=0",token=a,expected=400)
+            call("orders/"+o["order_id"]+"/cancel","POST",{},b,404)
+            canceled=call("orders/"+o["order_id"]+"/cancel","POST",{},a)
+            assert canceled["status"]=="CANCELED" and canceled["payment_status"]=="UNPAID"
+            call("orders/"+o["order_id"]+"/cancel","POST",{},a,409)
+            assert call("orders?status=CANCELED",token=a)["total_items"]==1
+            assert call("orders?status=NEW",token=a)["total_items"]==2
+            proc.terminate(); proc.wait(timeout=5)
+            proc=start(); ready(proc); a=login("a@example.com")
+            assert call("orders/"+o["order_id"],token=a)["status"]=="CANCELED"
+            for path in ("cart/cart.html","checkout/checkout.html","checkout/order_confirmation.html","orders/history.html","orders/order_detail.html"):
                 with urlopen(base+"/src/presentation/customer/"+path,timeout=5) as res:
                     html=res.read().decode()
                     assert "commerce-api.js" in html and "group11.js" not in html
-            print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages)")
+            print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation)")
         finally:
             proc.terminate(); proc.wait(timeout=5)
 

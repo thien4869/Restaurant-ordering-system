@@ -148,6 +148,92 @@ class CommerceApi {
                 {"payment_simulated",payment=="ONLINE"},{"status","NEW"},{"note",note},{"subtotal",subtotal},
                 {"shipping_fee",fee},{"total_amount",subtotal+fee},{"items",basket.at("items")}};
     }
+    static bool validStatus(const std::string& s) {
+        return s=="NEW" || s=="CONFIRMED" || s=="IN_TRANSIT" || s=="COMPLETED" || s=="CANCELED";
+    }
+    static bool validOrderId(const std::string& id) {
+        return id.size()>4 && id.size()<=64 && id.compare(0,4,"ORD-")==0 &&
+            id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-")==std::string::npos;
+    }
+    json::object readOrder(int uid,const std::string& id) {
+        auto s=prepare("SELECT payload,created_at FROM api_orders WHERE order_id=? AND user_id=?");
+        bind(s,1,id); bind(s,2,uid); int rc=sqlite3_step(s.get());
+        if(rc==SQLITE_DONE) throw Missing("Order not found");
+        if(rc!=SQLITE_ROW) throw std::runtime_error("Order read failed");
+        auto data=json::parse(col(s,0)).as_object(); data["created_at"]=col(s,1);
+        if(data.at("status").as_string()=="CANCELLED") data["status"]="CANCELED";
+        return data;
+    }
+    // TV3 history: filter by status or ASCII order code, newest first, 20 rows per page.
+    json::object orderHistory(int uid,const std::string& path) {
+        std::string status,q; int page=1;
+        std::map<std::string,std::string> params;
+        auto pos=path.find('?');
+        if(pos!=std::string::npos) {
+            size_t start=pos+1;
+            while(start<path.size()) {
+                auto end=path.find('&',start);
+                auto part=path.substr(start,end==std::string::npos?end:end-start);
+                auto eq=part.find('=');
+                if(eq==std::string::npos || !params.emplace(part.substr(0,eq),part.substr(eq+1)).second)
+                    throw std::invalid_argument("Invalid query");
+                if(end==std::string::npos) break;
+                start=end+1;
+            }
+        }
+        for(const auto& kv:params) {
+            if(kv.first=="status") { status=kv.second; if(!status.empty()&&!validStatus(status)) throw std::invalid_argument("Invalid status"); }
+            else if(kv.first=="q") {
+                q=kv.second;
+                if(q.size()>64 || q.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-")!=std::string::npos)
+                    throw std::invalid_argument("Search by order code (letters, digits, hyphens)");
+            } else if(kv.first=="page") {
+                const auto& n=kv.second;
+                if(n.empty()||n.size()>7||n.find_first_not_of("0123456789")!=std::string::npos)
+                    throw std::invalid_argument("Invalid page");
+                page=std::stoi(n);
+                if(page<1) throw std::invalid_argument("Invalid page");
+            } else throw std::invalid_argument("Unknown history parameter");
+        }
+        const std::string where=" FROM api_orders WHERE user_id=? AND (?='' OR CASE json_extract(payload,'$.status') WHEN 'CANCELLED' THEN 'CANCELED' ELSE json_extract(payload,'$.status') END=?) AND order_id LIKE '%' || ? || '%'";
+        auto filters=[&](const Stmt& s){bind(s,1,uid);bind(s,2,status);bind(s,3,status);bind(s,4,q);};
+        int total=0;
+        { auto s=prepare(("SELECT COUNT(*)"+where).c_str()); filters(s);
+          if(sqlite3_step(s.get())!=SQLITE_ROW) throw std::runtime_error("Order count failed");
+          total=sqlite3_column_int(s.get(),0); }
+        auto s=prepare(("SELECT order_id,created_at,payload"+where+" ORDER BY created_at DESC,rowid DESC LIMIT 20 OFFSET ?").c_str());
+        filters(s); bind(s,5,(page-1)*20);
+        json::array items; int rc;
+        while((rc=sqlite3_step(s.get()))==SQLITE_ROW) {
+            auto o=json::parse(col(s,2)).as_object();
+            auto state=std::string(o.at("status").as_string());
+            if(state=="CANCELLED") state="CANCELED";
+            items.push_back(json::object{{"order_id",col(s,0)},{"created_at",col(s,1)},{"status",state},
+                {"total_amount",o.at("total_amount")},{"payment_method",o.at("payment_method")},
+                {"payment_status",o.at("payment_status")},{"payment_simulated",o.at("payment_simulated")},
+                {"can_cancel",state=="NEW"}});
+        }
+        if(rc!=SQLITE_DONE) throw std::runtime_error("Order history read failed");
+        return {{"items",std::move(items)},{"page",page},{"total_items",total},{"total_pages",(total+19)/20}};
+    }
+    json::object cancelOrder(int uid,const std::string& id) {
+        exec("BEGIN IMMEDIATE");
+        try {
+            auto order=readOrder(uid,id);
+            // Match TV3/TV4 OrderService: only NEW orders may be canceled.
+            if(order.at("status").as_string()!="NEW") throw Conflict("Only NEW orders can be canceled");
+            order["status"]="CANCELED";
+            // Retain payment history. ONLINE is simulated; no real refund is performed.
+            { auto s=prepare("SELECT CURRENT_TIMESTAMP");
+              if(sqlite3_step(s.get())!=SQLITE_ROW) throw std::runtime_error("Time read failed");
+              order["canceled_at"]=col(s,0); }
+            auto s=prepare("UPDATE api_orders SET payload=? WHERE order_id=? AND user_id=?");
+            bind(s,1,json::serialize(order));bind(s,2,id);bind(s,3,uid);done(s);
+            if(sqlite3_changes(db.get())!=1) throw std::runtime_error("Order update failed");
+            exec("COMMIT");
+            return order;
+        } catch(...) { sqlite3_exec(db.get(),"ROLLBACK",nullptr,nullptr,nullptr); throw; }
+    }
 public:
     CommerceApi(const std::string& path,MenuService& service,AccountApi& account):menu(service),accounts(account) {
         sqlite3* raw=nullptr; int rc=sqlite3_open_v2(path.c_str(),&raw,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE,nullptr);
@@ -166,15 +252,20 @@ public:
             int uid=u->id; std::string path(req.target());
             auto method=req.method();
             if(path=="/api/checkout/locations" && method==http::verb::get) return reply(req,http::status::ok,locations());
+            if(path=="/api/orders" || path.compare(0,12,"/api/orders?")==0) {
+                if(method!=http::verb::get) return error(http::status::method_not_allowed,"GET required");
+                return reply(req,http::status::ok,orderHistory(uid,path));
+            }
             const std::string prefix="/api/orders/";
-            if(path.compare(0,prefix.size(),prefix)==0 && method==http::verb::get) {
+            if(path.compare(0,prefix.size(),prefix)==0) {
                 auto id=path.substr(prefix.size());
-                auto s=prepare("SELECT payload,created_at FROM api_orders WHERE order_id=? AND user_id=?");
-                bind(s,1,id); bind(s,2,uid); int rc=sqlite3_step(s.get());
-                if(rc==SQLITE_DONE) throw Missing("Order not found");
-                if(rc!=SQLITE_ROW) throw std::runtime_error("Order read failed");
-                auto data=json::parse(col(s,0)).as_object(); data["created_at"]=col(s,1);
-                return reply(req,http::status::ok,data);
+                const std::string suffix="/cancel";
+                bool cancel=id.size()>suffix.size() && id.compare(id.size()-suffix.size(),suffix.size(),suffix)==0;
+                if(cancel) id.resize(id.size()-suffix.size());
+                if(!validOrderId(id)) throw Missing("Order not found");
+                if(cancel && method==http::verb::post) return reply(req,http::status::ok,cancelOrder(uid,id));
+                if(!cancel && method==http::verb::get) return reply(req,http::status::ok,readOrder(uid,id));
+                return error(http::status::method_not_allowed,cancel?"POST required":"GET required");
             }
             if(path=="/api/cart" && method==http::verb::get) return reply(req,http::status::ok,cart(uid,catalog()));
             if(path=="/api/cart/items" && (method==http::verb::post || method==http::verb::patch || method==http::verb::delete_)) {
