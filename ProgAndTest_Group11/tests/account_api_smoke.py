@@ -75,7 +75,39 @@ def main():
             call(prefix+'me', token=token, expected=401)
             call(prefix+'recover', 'POST', {'email':info['email']}, expected=404)
             call(prefix+'login', expected=405)
-            print('Account API HTTP smoke: PASS (registration, validation, role, login, profile, logout, admin)')
+            # Server mode must serve real account pages, not demo handlers.
+            for page in ('login', 'register', 'profile'):
+                with urlopen(base + '/src/presentation/customer/account/' + page + '.html', timeout=5) as res:
+                    html = res.read().decode()
+                    assert 'account-api.js' in html and 'group11.js' not in html
+            with urlopen(base + '/src/presentation/assets/js/account-api.js', timeout=5) as res:
+                assert b'/api/account/' in res.read()
+            proc.terminate()
+            proc.wait(timeout=5)
+            # Restart against the same DB without the admin bootstrap secret.
+            clean_env = dict(env)
+            clean_env.pop('NUTRIBITE_ADMIN_PASSWORD', None)
+            proc = subprocess.Popen([str(executable), str(Path(tmp) / 'test.db'), str(port)], env=clean_env,
+                                    cwd=Path(__file__).resolve().parents[1], stdout=subprocess.DEVNULL)
+            for _ in range(100):
+                try:
+                    call('/api/health')
+                    break
+                except OSError:
+                    if proc.poll() is not None:
+                        raise RuntimeError('API process exited after restart')
+                    time.sleep(.05)
+            else:
+                raise RuntimeError('API did not restart')
+            call(prefix+'me', token=admin['token'], expected=401)
+            persisted = call(prefix+'login', 'POST', login)
+            assert persisted['user']['id'] == created['id']
+            assert persisted['user']['name'] == 'New Name'
+            assert persisted['user']['phone'] == '0902222222'
+            call(prefix+'register', 'POST', info, expected=409)
+            admin2 = call(prefix+'login', 'POST', dict(email='admin@demo.com',password=env['NUTRIBITE_ADMIN_PASSWORD'],role='admin'))
+            assert admin2['user']['id'] == admin['user']['id']
+            print('Account API HTTP smoke: PASS (registration, validation, role, login, profile, logout, admin, static pages, SQLite restart)')
         finally:
             proc.terminate()
             proc.wait(timeout=5)

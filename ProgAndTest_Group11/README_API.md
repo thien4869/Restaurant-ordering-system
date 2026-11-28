@@ -1,41 +1,44 @@
-# NutriBite C++ REST API — Phase 1
+# NutriBite C++ REST API — local integration preview
 
-This optional local API reuses the original TV1 MenuService, MenuRepository and SQLite adapter. The existing console app and web prototype remain unchanged.
+The optional API uses TV1 MenuService/SQLite and AccountService/UserRepository.
+Run from ProgAndTest_Group11, not the frontend-only folder.
 
-## Requirements
+## Build
 
-- C++17 compiler, CMake 3.18+, SQLite development files.
-- Boost headers 1.75 or newer (Boost.Beast, Asio, JSON); tested with Boost 1.83 on Linux.
-- On Windows, install compatible Boost and SQLite development packages and configure CMake to find them.
+Requirements: C++17 compiler, CMake, Boost >= 1.75 (Beast, Asio, JSON), SQLite3, OpenSSL Crypto; Python 3 for smoke tests.
 
-From ProgAndTest_Group11:
-
-```sh
-cmake -S . -B build-api -DGROUP11_BUILD_API=ON
-cmake --build build-api --config Debug
-ctest --test-dir build-api -C Debug --output-on-failure
+Windows x64 Native Tools Command Prompt (adjust vcpkg path if needed):
+```cmd
+cmake -S . -B build-api -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Debug -DGROUP11_BUILD_API=ON -DCMAKE_TOOLCHAIN_FILE=C:/Users/ASUS/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows
+cmake --build build-api
+ctest --test-dir build-api --output-on-failure
+py tests/account_api_smoke.py build-api/restaurant_api.exe
+build-api\restaurant_api.exe
 ```
 
-Run on Linux: `./build-api/restaurant_api`.
-On Windows with a multi-config generator: `.\build-api\Debug\restaurant_api.exe`.
+Linux: configure with the installed dependencies and GROUP11_BUILD_API=ON, then build, test and run ./build-api/restaurant_api.
 
-Optional arguments: database path, then port (default restaurant_menu.db and 8080). The database is initialized from TV1 scripts when the categories table does not exist. Use a fresh database or a compatible TV1 database. The API listens only on 127.0.0.1.
+Open http://127.0.0.1:8080 in the browser. Menu and dish detail are live; Account opens the live login/profile pages. Opening the HTML files directly still uses the original demo. The server only serves allowlisted pages/assets.
+
+## Storage and sessions
+
+Optional executable arguments: database path and port (defaults restaurant_menu.db and 8080). TV1 menu is initialized if its categories table is absent. API accounts use an independent api_accounts table in the same SQLite file; no changes to the original TV1/TV5 schema. Passwords use salted PBKDF2-HMAC-SHA256 (600000 iterations), not plaintext. Users and profile edits persist across restarts. Sessions are held in memory, expire after an hour, and are invalidated on restart; the browser token is stored in sessionStorage. Back up the DB securely and do not commit real user data. Use one server process per DB.
+
+Optional admin bootstrap: set NUTRIBITE_ADMIN_PASSWORD to a strong 12-128 byte password before starting the server for the first time. The server creates admin@demo.com only if absent; subsequent starts use the stored password, not a replacement from the environment. No built-in demo password. Admin profile is read-only. Password recovery and admin mutations are not exposed.
 
 ## Endpoints
 
 - GET /api/health
 - GET /api/categories
-- GET /api/menu?page=1&sort=price_asc
-- GET /api/menu?category_id=1
-- GET /api/menu?q=pho%20bo
-- GET /api/menu/MN06
+- GET /api/menu?page=1 (supports q, category_id, sort; search and category cannot be combined)
+- GET /api/menu/MN06 (increments views)
+- POST /api/account/register (name, email, phone, password, confirm; customer only)
+- POST /api/account/login (email, password, role: customer or admin)
+- GET /api/account/me and PATCH /api/account/me (customer name and phone)
+- POST /api/account/logout
 
-Menu results include items, categories, page, total_pages, total_items and message. Search and category filtering cannot be combined in this version. Detail requests increment views using TV1 logic. Invalid inputs return 400; missing or discontinued dishes return 404; non-GET requests return 405.
+Account me/logout require Authorization: Bearer <token>. JSON request bodies use application/json. Unknown Menu query parameters are rejected.
 
-## Verification
+## Verification and limitations
 
-Linux build with Boost 1.83: 11/11 CTest entries passed, Node frontend smoke test passed, and local HTTP smoke requests passed (health, categories, pagination, search, discounted price, view count, error responses). The API self-test uses an in-memory SQLite database.
-
-## Limitations
-
-This is a development-only, single-connection-at-a-time local server, not production-ready. It does not serve HTML or provide CORS, authentication, account, cart, checkout, order or admin mutation APIs yet. Existing browser pages still use localStorage. Windows build and browser integration remain unverified. Boost was chosen instead of cpp-httplib/nlohmann-json because those dependencies were unavailable in the test environment.
+The previous in-memory account version passed 11/11 CTest entries and the HTTP account smoke test on Windows. This revision extends the smoke test to cover page routing and a restart against the same database. Re-run both tests and manually check browser forms after pulling the revision. This is a loopback-only development preview, not production-ready. Cart, checkout, orders, admin management, verified recovery, rate limiting and real food imagery are not integrated. No TLS for local preview; do not expose to a network.

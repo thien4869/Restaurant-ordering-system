@@ -103,7 +103,7 @@ static Response route(MenuService& service,const Request& req) {
       catch(const std::invalid_argument& e) { return error(http::status::bad_request,e.what()); }
       catch(const std::exception& e) { std::cerr << e.what() << '\n'; return error(http::status::internal_server_error,"Unable to process request"); }
 }
-// Serve only the two integrated menu pages and their static assets.
+// Serve only integrated menu/account pages and their static assets.
 static Response web(const Request& req) {
     auto fail=[&](){return reply(req,http::status::not_found,json::object{{"error","Page not available in API preview"}});};
     if(req.method()!=http::verb::get) return fail();
@@ -115,10 +115,12 @@ static Response web(const Request& req) {
     }
     const std::string assets="/src/presentation/assets/";
     std::string type;
-    bool html=path==menu || path==detail;
+    const std::string account="/src/presentation/customer/account/";
+    const bool accountHtml=path==account+"login.html" || path==account+"register.html" || path==account+"profile.html";
+    bool html=path==menu || path==detail || accountHtml;
     if(html) type="text/html; charset=utf-8";
-    else if(path==assets+"css/style.css") type="text/css; charset=utf-8";
-    else if(path==assets+"js/app.js") type="application/javascript; charset=utf-8";
+    else if(path==assets+"css/style.css" || path==assets+"css/group11.css") type="text/css; charset=utf-8";
+    else if(path==assets+"js/app.js" || path==assets+"js/account-api.js") type="application/javascript; charset=utf-8";
     else if(path.compare(0,(assets+"img/").size(),assets+"img/")==0) {
         auto name=path.substr((assets+"img/").size());
         if(name.size()<5 || name.substr(name.size()-4)!=".jpg" || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")!=std::string::npos || name.find("..")!=std::string::npos) return fail();
@@ -132,7 +134,15 @@ static Response web(const Request& req) {
     std::ostringstream content; content<<in.rdbuf();
     Response res{http::status::ok,req.version()}; res.set(http::field::content_type,type); res.set(http::field::cache_control,"no-store");
     res.set("X-Content-Type-Options","nosniff"); res.keep_alive(false); res.body()=content.str();
-    if(html) {
+    if(accountHtml) {
+        // In server mode never load the localStorage demo account handlers.
+        auto start=res.body().find("<script src=\"../../assets/js/app.js\">");
+        auto last=res.body().find("<script src=\"../../assets/js/group11.js\">");
+        if(start==std::string::npos || last==std::string::npos || last<start) throw std::runtime_error("Missing account script marker");
+        auto end=res.body().find("</script>",last);
+        if(end==std::string::npos) throw std::runtime_error("Missing account script end");
+        res.body().replace(start,end+9-start,"<script src=\"../../assets/js/account-api.js\"></script>");
+    } else if(html) {
         auto marker=res.body().find("<script src=\"../../assets/js/app.js\"></script>");
         if(marker==std::string::npos) throw std::runtime_error("Missing web script marker");
         res.body().insert(marker,"<script>window.NUTRIBITE_API_MODE=true;</script>\n");
@@ -158,11 +168,12 @@ static void selfTest(MenuService& service) {
 int main(int argc,char** argv) {
     try {
         bool test=argc>1 && std::string(argv[1])=="--self-test";
-        SqliteDatabase db(test?":memory:":(argc>1?argv[1]:"restaurant_menu.db")); initialize(db);
+        const std::string databasePath=test?":memory:":(argc>1?argv[1]:"restaurant_menu.db");
+        SqliteDatabase db(databasePath); initialize(db);
         MenuRepository repo(db); MenuService service(repo);
         if(test) { selfTest(service); return 0; }
         const char* adminPassword=std::getenv("NUTRIBITE_ADMIN_PASSWORD");
-        nb::AccountApi accounts(adminPassword?adminPassword:"");
+        nb::AccountApi accounts(databasePath,adminPassword?adminPassword:"");
         int port=argc>2?positive(argv[2]):8080; if(port>65535) throw std::invalid_argument("Invalid port");
         boost::asio::io_context io; tcp::acceptor acceptor(io,{boost::asio::ip::make_address("127.0.0.1"),static_cast<unsigned short>(port)});
         std::cout << "Menu API listening on http://127.0.0.1:" << port << std::endl;

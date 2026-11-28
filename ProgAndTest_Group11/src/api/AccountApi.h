@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include "../services/AccountService.h"
+#include "AccountStore.h"
 
 namespace nb {
 namespace http = boost::beast::http;
@@ -52,6 +53,7 @@ inline bool verifyPassword(const std::string& password, const std::string& encod
 class AccountApi {
     using Clock = std::chrono::steady_clock;
     struct Session { std::string email; Clock::time_point expires; };
+    AccountStore store;
     UserRepository repo;
     AccountService service{repo, hashPassword, verifyPassword};
     std::map<std::string,Session> sessions;
@@ -98,11 +100,14 @@ class AccountApi {
     }
 public:
     // No hard-coded administrator password. Optional local bootstrap only.
-    explicit AccountApi(const std::string& adminPassword = {}) {
-        if(!adminPassword.empty()) {
+    explicit AccountApi(const std::string& databasePath, const std::string& adminPassword = {}) : store(databasePath) {
+        store.load(repo);
+        if(!adminPassword.empty() && !repo.emailExists("admin@demo.com")) {
             if(adminPassword.size()<12 || adminPassword.size()>128) throw std::invalid_argument("Admin password must be 12-128 bytes");
             User admin; admin.name="Administrator"; admin.email="admin@demo.com"; admin.phone="0900000000";
-            admin.role="admin"; admin.passwordHash=hashPassword(adminPassword); repo.add(admin);
+            admin.role="admin"; admin.passwordHash=hashPassword(adminPassword);
+            if(!repo.add(admin)) throw std::runtime_error("Admin bootstrap failed");
+            store.insert(*repo.findByEmail(admin.email));
         }
     }
     Response handle(const Request& req) {
@@ -118,6 +123,8 @@ public:
                 if(email=="admin@demo.com" || repo.emailExists(email)) return error(http::status::conflict,"Email already registered or reserved");
                 std::string message;
                 if(!service.registerUser(name,email,password,confirm,phone,message)) return error(http::status::bad_request,message);
+                try { store.insert(*repo.findByEmail(email)); }
+                catch (...) { repo.deleteUser(email); throw; }
                 return reply(req,http::status::created,publicUser(*repo.findByEmail(email)));
             }
             if(path=="/api/account/login" && req.method()==http::verb::post) {
@@ -139,8 +146,11 @@ public:
                 if(req.method()==http::verb::get) return reply(req,http::status::ok,publicUser(*u));
                 if(u->role!="customer") return error(http::status::forbidden,"Customer account required");
                 auto b=body(req); auto name=field(b,"name",100), phone=field(b,"phone",20); validateProfile(name,phone);
+                const auto oldName=u->name, oldPhone=u->phone, email=u->email;
                 Auth auth; auth.login(*u); std::string message;
                 if(!service.updateProfile(auth,name,phone,message)) return error(http::status::bad_request,message);
+                try { store.updateProfile(email,name,phone); }
+                catch (...) { repo.updateUser(email,oldName,oldPhone); throw; }
                 return reply(req,http::status::ok,publicUser(*auth.user()));
             }
             if(path=="/api/account/register" || path=="/api/account/login" || path=="/api/account/logout" || path=="/api/account/me") {

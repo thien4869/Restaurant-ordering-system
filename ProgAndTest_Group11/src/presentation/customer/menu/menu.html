@@ -90,10 +90,15 @@
     const IMG_BASE = "../../assets/img/";
     const apiMode = window.NUTRIBITE_API_MODE === true;
     if (apiMode) {
-      document.querySelectorAll('.nav-pill a[href]:not([href="menu.html"]), #headerAvatar, #cartBadge').forEach(el => el.hidden = true);
+      document.querySelectorAll('.nav-pill a[href]:not([href="menu.html"]), #cartBadge').forEach(el => el.hidden = true);
+      const accountLink = document.getElementById('headerAvatar');
+      accountLink.textContent = 'Account';
+      accountLink.className = 'btn-soft';
+      accountLink.href = '../account/profile.html';
+      accountLink.title = 'Sign in or manage your account';
       const note = document.createElement('p');
       note.className = 'desc-text';
-      note.textContent = 'Live SQLite menu · Read-only preview. Cart, account and checkout are not connected yet.';
+      note.textContent = 'Live SQLite menu · Account available. Cart and checkout are not connected yet.';
       document.querySelector('main').prepend(note);
     }
     async function apiGet(path) {
