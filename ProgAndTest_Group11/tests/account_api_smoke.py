@@ -1,0 +1,85 @@
+"""Loopback integration test. Run: python tests/account_api_smoke.py <restaurant_api executable>."""
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+
+def main():
+    executable = Path(sys.argv[1]).resolve()
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    base = f'http://127.0.0.1:{port}'
+    env = dict(os.environ, NUTRIBITE_ADMIN_PASSWORD='TestAdminOnly123!')
+    with tempfile.TemporaryDirectory() as tmp:
+        proc = subprocess.Popen([str(executable), str(Path(tmp) / 'test.db'), str(port)], env=env,
+                                cwd=Path(__file__).resolve().parents[1], stdout=subprocess.DEVNULL)
+        def call(path, method='GET', data=None, token=None, expected=200):
+            headers = {}
+            if data is not None:
+                headers['Content-Type'] = 'application/json'
+            if token:
+                headers['Authorization'] = 'Bearer ' + token
+            req = Request(base + path, data=json.dumps(data).encode() if data is not None else None,
+                          headers=headers, method=method)
+            try:
+                with urlopen(req, timeout=5) as res:
+                    status, result = res.status, json.load(res)
+            except HTTPError as err:
+                status, result = err.code, json.load(err)
+            if status != expected:
+                raise AssertionError((path, status, expected, result))
+            return result
+        try:
+            for _ in range(100):
+                try:
+                    call('/api/health')
+                    break
+                except OSError:
+                    if proc.poll() is not None:
+                        raise RuntimeError('API process exited')
+                    time.sleep(.05)
+            else:
+                raise RuntimeError('API did not start')
+            prefix = '/api/account/'
+            info = dict(name='Demo User', email='test@example.com', phone='0901234567',
+                        password='CustomerOnly123!', confirm='CustomerOnly123!', role='admin')
+            call(prefix+'me', expected=401)
+            call(prefix+'register', 'POST', dict(info, phone='bad'), expected=400)
+            call(prefix+'register', 'POST', dict(info, confirm='different'), expected=400)
+            call(prefix+'register', 'POST', dict(info, email='ADMIN@DEMO.COM'), expected=409)
+            created = call(prefix+'register', 'POST', info, expected=201)
+            assert created['role'] == 'customer' and 'passwordHash' not in created
+            call(prefix+'register', 'POST', dict(info, email='TEST@example.com'), expected=409)
+            login = dict(email=info['email'], password=info['password'], role='customer')
+            call(prefix+'login', 'POST', dict(login, password='wrong'), expected=401)
+            call(prefix+'login', 'POST', dict(login, role='admin'), expected=401)
+            session = call(prefix+'login', 'POST', login)
+            token = session['token']
+            assert len(token)==64 and session['expires_in']==3600
+            assert call(prefix+'me', token=token)['email']==info['email']
+            assert call(prefix+'me', 'PATCH', {'name':'New Name','phone':'0902222222','role':'admin'}, token)['role']=='customer'
+            assert call(prefix+'me', token=token)['name']=='New Name'
+            call(prefix+'me', token='0'*64, expected=401)
+            admin = call(prefix+'login', 'POST', dict(email='admin@demo.com',password=env['NUTRIBITE_ADMIN_PASSWORD'],role='admin'))
+            assert admin['user']['role']=='admin'
+            call(prefix+'me', 'PATCH', {'name':'No','phone':'0902222222'}, admin['token'], expected=403)
+            call(prefix+'logout', 'POST', token=token)
+            call(prefix+'me', token=token, expected=401)
+            call(prefix+'recover', 'POST', {'email':info['email']}, expected=404)
+            call(prefix+'login', expected=405)
+            print('Account API HTTP smoke: PASS (registration, validation, role, login, profile, logout, admin)')
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+
+if __name__ == '__main__':
+    main()
