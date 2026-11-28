@@ -1,0 +1,136 @@
+#include <boost/beast/http.hpp>
+#include <boost/beast/core.hpp>
+#include <boost/asio.hpp>
+#include <boost/json/src.hpp>
+#include <fstream>
+#include <sstream>
+#include <iostream>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include "common/database/SqliteDatabase.h"
+#include "repositories/MenuRepository.h"
+#include "services/MenuService.h"
+
+namespace http = boost::beast::http;
+namespace json = boost::json;
+using tcp = boost::asio::ip::tcp;
+using Request = http::request<http::string_body>;
+using Response = http::response<http::string_body>;
+
+static std::string readSql(const std::string& name) {
+    std::ifstream f(std::string(TV1_SOURCE_DIR) + "/database/" + name);
+    if (!f) throw std::runtime_error("Cannot open SQL: " + name);
+    std::ostringstream s; s << f.rdbuf(); return s.str();
+}
+static void initialize(SqliteDatabase& db) {
+    db.begin();
+    try {
+        if (db.query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='categories'").at(0).at(0) == "0") {
+            db.runMySqlScript(readSql("schema_tv5_reference.sql"));
+            db.runScript(readSql("seed_categories.sql"));
+            db.runScript(readSql("seed_menu.sql"));
+        }
+        db.commit();
+    } catch (...) { db.rollback(); throw; }
+}
+static json::array categories(const std::vector<Category>& cs) {
+    json::array a; for (const auto& c : cs) a.push_back(json::object{{"id",c.id},{"name",c.name}}); return a;
+}
+static json::object product(const Product& p) {
+    return {{"code",p.code},{"name",p.name},{"category_id",p.category_id},{"category_name",p.category_name},
+        {"price",p.price},{"discount",p.discount},{"final_price",p.final_price},{"status",p.status},
+        {"image",p.image},{"description",p.description},{"detail",p.detail},{"views",p.views},{"sold",p.sold}};
+}
+static json::object pageJson(const DishPage& p) {
+    json::array a; for (const auto& d : p.items) a.push_back(product(d));
+    return {{"items",std::move(a)},{"page",p.page},{"total_pages",p.total_pages},{"total_items",p.total_items},
+        {"categories",categories(p.categories)},{"message",p.message}};
+}
+static int hex(char c) {
+    if(c>='0'&&c<='9') return c-'0'; if(c>='a'&&c<='f') return c-'a'+10; if(c>='A'&&c<='F') return c-'A'+10;
+    throw std::invalid_argument("Invalid URL encoding");
+}
+static std::string decode(const std::string& s) {
+    std::string out; for (size_t i=0;i<s.size();++i) {
+        char c=s[i]; if(c=='%') { if(i+2>=s.size()) throw std::invalid_argument("Invalid URL encoding"); c=static_cast<char>(hex(s[i+1])*16+hex(s[i+2])); i+=2; }
+        else if(c=='+') c=' ';
+        if(static_cast<unsigned char>(c)<32 || c==127) throw std::invalid_argument("Invalid URL character"); out+=c;
+    } return out;
+}
+static std::map<std::string,std::string> params(const std::string& s) {
+    std::map<std::string,std::string> m; std::istringstream in(s); std::string part;
+    while(std::getline(in,part,'&')) { auto pos=part.find('='); if(pos==std::string::npos) throw std::invalid_argument("Invalid query");
+        if(!m.emplace(decode(part.substr(0,pos)),decode(part.substr(pos+1))).second) throw std::invalid_argument("Duplicate query parameter"); }
+    return m;
+}
+static int positive(const std::string& s) {
+    if(s.empty()||s.size()>9||s.find_first_not_of("0123456789")!=std::string::npos) throw std::invalid_argument("Expected positive integer");
+    int n=std::stoi(s); if(n<1) throw std::invalid_argument("Expected positive integer"); return n;
+}
+static Response reply(const Request& req,http::status code,const json::value& value) {
+    Response res{code,req.version()}; res.set(http::field::content_type,"application/json; charset=utf-8");
+    res.set(http::field::cache_control,"no-store"); res.keep_alive(false); res.body()=json::serialize(value); res.prepare_payload(); return res;
+}
+static Response route(MenuService& service,const Request& req) {
+    auto error=[&](http::status s,const std::string& msg){return reply(req,s,json::object{{"error",msg}});};
+    if(req.method()!=http::verb::get) { auto res=error(http::status::method_not_allowed,"GET required"); res.set(http::field::allow,"GET"); return res; }
+    try {
+        std::string target(req.target()); if(target.size()>4096) return error(http::status::uri_too_long,"URL too long");
+        auto q=target.find('?'); auto path=target.substr(0,q); auto p=params(q==std::string::npos?"":target.substr(q+1));
+        if(path=="/api/health") return reply(req,http::status::ok,json::object{{"status","ok"}});
+        if(path=="/api/categories") return reply(req,http::status::ok,categories(service.getCategories()));
+        if(path=="/api/menu") {
+            for(const auto& kv:p) if(kv.first!="q"&&kv.first!="category_id"&&kv.first!="page"&&kv.first!="sort") throw std::invalid_argument("Unknown parameter");
+            int page=p.count("page")?positive(p.at("page")):1;
+            auto sort=parseSortKey(p["sort"]); std::optional<int> category;
+            if(p.count("category_id")) category=positive(p.at("category_id"));
+            if(!p["q"].empty() && category) throw std::invalid_argument("Search and category cannot be combined yet");
+            auto result=p["q"].empty()?service.browseMenu(category,sort,page):service.searchDishes(p["q"],sort,page);
+            return reply(req,http::status::ok,pageJson(result));
+        }
+        const std::string prefix="/api/menu/";
+        if(path.compare(0,prefix.size(),prefix)==0) {
+            auto code=decode(path.substr(prefix.size()));
+            if(code.empty()||code.size()>20||code.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")!=std::string::npos) throw std::invalid_argument("Invalid dish code");
+            return reply(req,http::status::ok,product(service.getDetail(code)));
+        }
+        return error(http::status::not_found,"Not found");
+    } catch(const DishNotFoundError&) { return error(http::status::not_found,"Dish not found"); }
+      catch(const std::invalid_argument& e) { return error(http::status::bad_request,e.what()); }
+      catch(const std::exception& e) { std::cerr << e.what() << '\n'; return error(http::status::internal_server_error,"Unable to process request"); }
+}
+static void selfTest(MenuService& service) {
+    auto get=[&](const std::string& path){return route(service,Request{http::verb::get,path,11});};
+    auto require=[](bool ok){if(!ok) throw std::runtime_error("API self-test failed");};
+    require(get("/api/health").result()==http::status::ok);
+    require(json::parse(get("/api/categories").body()).as_array().size()==4);
+    auto menu=json::parse(get("/api/menu").body()).as_object();
+    require(menu.at("total_items").as_int64()==24 && menu.at("items").as_array().size()==20);
+    auto search=json::parse(get("/api/menu?q=pho+bo").body()).as_object();
+    require(search.at("total_items").as_int64()==1 && search.at("items").as_array().at(0).as_object().at("code").as_string()=="MN11");
+    auto detail=json::parse(get("/api/menu/MN06").body()).as_object(); require(detail.at("final_price").as_int64()==79200);
+    require(get("/api/menu/MN07").result()==http::status::not_found);
+    require(get("/api/menu?page=0").result()==http::status::bad_request);
+    require(get("/api/menu?q=%ZZ").result()==http::status::bad_request);
+    require(route(service,Request{http::verb::post,"/api/menu",11}).result()==http::status::method_not_allowed);
+    std::cout << "Menu API self-test PASS\n";
+}
+int main(int argc,char** argv) {
+    try {
+        bool test=argc>1 && std::string(argv[1])=="--self-test";
+        SqliteDatabase db(test?":memory:":(argc>1?argv[1]:"restaurant_menu.db")); initialize(db);
+        MenuRepository repo(db); MenuService service(repo);
+        if(test) { selfTest(service); return 0; }
+        int port=argc>2?positive(argv[2]):8080; if(port>65535) throw std::invalid_argument("Invalid port");
+        boost::asio::io_context io; tcp::acceptor acceptor(io,{boost::asio::ip::make_address("127.0.0.1"),static_cast<unsigned short>(port)});
+        std::cout << "Menu API listening on http://127.0.0.1:" << port << std::endl;
+        for(;;) {
+            tcp::socket socket(io); acceptor.accept(socket); boost::beast::flat_buffer buffer;
+            http::request_parser<http::string_body> parser; parser.body_limit(4096); parser.header_limit(8192);
+            boost::system::error_code ec; http::read(socket,buffer,parser,ec);
+            if(!ec) { auto res=route(service,parser.get()); http::write(socket,res,ec); }
+            socket.shutdown(tcp::socket::shutdown_both,ec);
+        }
+    } catch(const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+}
