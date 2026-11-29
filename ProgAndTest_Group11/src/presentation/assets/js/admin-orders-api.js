@@ -87,7 +87,16 @@
       const items=node('div',undefined,'live-item-list');items.append(node('h3','Ordered dishes'));for(const i of o.items)items.append(node('p',i.name+' · '+i.quantity+' × '+money(i.final_price)+' = '+money(i.line_total)));card.append(items);
       card.append(node('p','Subtotal: '+money(o.subtotal)),node('p','Shipping: '+money(o.shipping_fee)),node('h2','Total: '+money(o.total_amount)),message);
       message.textContent='';
-      const next=transitions[o.status]||[];
+      if(o.paid_at)card.append(node('p','Cash received: '+date(o.paid_at)));
+      if(o.payment_method==='CASH'&&o.payment_status==='UNPAID'&&['IN_TRANSIT','COMPLETED'].includes(o.status)){
+        const pay=button('Confirm cash received',async()=>{
+          if(!confirm('Confirm that '+money(o.total_amount)+' has actually been received?'))return;
+          pay.disabled=true;
+          try{render(await api(path+'/payment','POST'));}catch(e){error(e);pay.disabled=false;}
+        });
+        card.append(pay);
+      }
+      const next=o.payment_method==='ONLINE'&&o.payment_status!=='PAID'?(transitions[o.status]||[]).filter(s=>s==='CANCELED'):(transitions[o.status]||[]);
       if(next.length){
         const select=node('select',undefined,'form-control');next.forEach(s=>select.append(new Option(s,s)));
         const save=button('Update status',async()=>{
@@ -98,7 +107,7 @@
           catch(e){error(e);save.disabled=false;select.disabled=false;}
         });
         card.append(node('h3','Update order status'),select,save,button('Reload',async()=>{try{render(await api(path));}catch(e){error(e);}}));
-      }else card.append(node('p','Final status — no further changes allowed.'));
+      }else card.append(node('p','No further order status changes allowed.'));
       card.append(link('Back to orders','manage_orders.html'));
       mount.replaceChildren(card);
     }

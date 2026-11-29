@@ -41,3 +41,7 @@ Final output: `ALL CHECK SUITES PASSED`. Four of four suites passed; this is not
 1. Run a Debug build of the exact PR head and all checks via tests/run_all_checks.py build-api. Record output, revision, OS and failure details.
 2. Check successful and rejected order transitions, cross-account access, stale total, unavailable items, image upload, restart, new profile address and admin-created customer. The smoke tests use temporary SQLite databases.
 3. Resolve or agree scope for open gaps and confirm platform/architecture with the instructor. No PASS without execution evidence. Do not merge draft PR #20 solely on the basis of this audit.
+
+### Next implementation revision (pending execution)
+
+Guest cart with transactional merge, completion-only sold counter, and administrator cash confirmation have been implemented after the passing Windows baseline. Failed simulated online payments cannot advance toward fulfillment. Existing completed orders were deliberately not backfilled to avoid changing unknown seed counts. Guest sessions are tab-scoped; per-item seven-day expiry and 99-unit cap apply. New tests are written but not yet executed. The earlier Windows PASS evidence does not cover this revision.

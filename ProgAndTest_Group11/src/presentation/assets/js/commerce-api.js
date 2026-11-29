@@ -3,12 +3,15 @@
   'use strict';
   const tokenKey = 'nutribite_api_token_v1';
   const root = '/src/presentation/customer/';
+  const guestStorage='nutribite_guest_cart_v1';
+  function guestKey(){let key=sessionStorage.getItem(guestStorage);if(!key){key=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');sessionStorage.setItem(guestStorage,key);}return key;}
   const signIn = () => location.assign(root + 'account/login.html');
   const money = n => Number(n).toLocaleString('vi-VN') + ' VND';
   async function api(path, method='GET', data) {
     const token=sessionStorage.getItem(tokenKey);
-    if (!token) { signIn(); throw Error('Sign in required'); }
-    const headers={Authorization:'Bearer '+token};
+    const isCart=path==='cart'||path==='cart/items';
+    if (!token && !isCart) { signIn(); throw Error('Sign in required'); }
+    const headers=token?{Authorization:'Bearer '+token}:{'X-Guest-Cart':guestKey()};
     if(data!==undefined) headers['Content-Type']='application/json';
     const res=await fetch('/api/'+path,{method,headers,body:data===undefined?undefined:JSON.stringify(data),cache:'no-store'});
     const result=await res.json();
@@ -21,7 +24,6 @@
     if(el) el.textContent=cart.total_quantity+' items';
   }
   async function refreshBadge() {
-    if(!sessionStorage.getItem(tokenKey)) return;
     try { badge(await api('cart')); } catch(e) { /* menu remains available to admin */ }
   }
   async function add(code,quantity) { const c=await api('cart/items','POST',{code,quantity}); badge(c); return c; }
@@ -68,10 +70,14 @@
     }
     if(!c.items.length) card.append(node('p','Your cart is empty.'));
     card.append(node('h2','Subtotal: '+money(c.subtotal)),link('Continue shopping',root+'menu/menu.html'));
-    if(c.can_checkout) card.append(link('Proceed to checkout',root+'checkout/checkout.html'));
+    if(c.can_checkout) {
+      if(!sessionStorage.getItem(tokenKey))card.append(node('p','Sign in to keep your cart and place an order.'),link('Sign in to checkout',root+'account/login.html?next=checkout'));
+      else card.append(link('Proceed to checkout',root+'checkout/checkout.html'));
+    }
     mount.replaceChildren(card);
   }
   async function showCheckout() {
+    if(!sessionStorage.getItem(tokenKey)){location.replace(root+'account/login.html?next=checkout');return;}
     const form=document.getElementById('checkoutForm');
     const output=document.getElementById('formMessage');
     const submit=form.querySelector('button[type=submit]');

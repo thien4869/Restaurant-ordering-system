@@ -22,10 +22,11 @@ def main():
         def start():
             return subprocess.Popen([str(exe), db, str(port)], env=env,
                 cwd=Path(__file__).resolve().parents[1], stdout=subprocess.DEVNULL)
-        def call(path, method="GET", data=None, token=None, expected=200):
+        def call(path, method="GET", data=None, token=None, expected=200, guest=None):
             headers = {}
             if data is not None: headers["Content-Type"] = "application/json"
             if token: headers["Authorization"] = "Bearer " + token
+            if guest: headers["X-Guest-Cart"] = guest
             req = Request(base + "/api/" + path, method=method, headers=headers,
                           data=None if data is None else json.dumps(data).encode())
             try:
@@ -58,6 +59,29 @@ def main():
             admin=login("admin@demo.com",env["NUTRIBITE_ADMIN_PASSWORD"],"admin")
             call("cart",expected=401)
             call("cart",token=admin,expected=403)
+            guest="a"*64; other="b"*64
+            call("cart",guest="invalid",expected=400)
+            call("cart",token="invalid",guest=guest,expected=401)
+            assert call("cart",guest=guest)["total_quantity"]==0
+            call("cart/items","POST",{"code":"MN23","quantity":1},guest=guest,expected=409)
+            call("cart/items","POST",{"code":"MN06","quantity":2,"price":1},guest=guest)
+            assert call("cart",guest=guest)["subtotal"]==158400
+            assert call("cart",guest=other)["total_quantity"]==0
+            call("checkout","POST",{},guest=guest,expected=401)
+            call("cart/merge","POST",guest=guest,expected=401)
+            call("cart/merge","POST",token=admin,guest=guest,expected=403)
+            call("cart/items","PATCH",{"code":"MN06","quantity":3},guest=guest)
+            call("cart/items","POST",{"code":"MN26","quantity":1},guest=guest)
+            call("cart/items","DELETE",{"code":"MN26"},guest=guest)
+            call("cart/items","POST",{"code":"MN06","quantity":98},b)
+            merged=call("cart/merge","POST",token=b,guest=guest)
+            assert merged["total_quantity"]==99 and merged["capped_items"]==[{"code":"MN06","excess":2}]
+            assert call("cart/merge","POST",token=b,guest=guest)["total_quantity"]==99
+            assert call("cart",guest=guest)["total_quantity"]==0
+            call("cart/items","DELETE",{"code":"MN06"},b)
+            assert call("cart",token=b)["total_quantity"]==0
+            # Keep a guest item across restart, then remove it without affecting either customer.
+            call("cart/items","POST",{"code":"MN26","quantity":1},guest=other)
             assert call("cart",token=a)["total_quantity"]==0
             call("cart/items","POST",{"code":"MN23","quantity":1},a,409)
             call("cart/items","POST",{"code":"MN06","quantity":100},a,400)
@@ -72,6 +96,8 @@ def main():
             proc.terminate(); proc.wait(timeout=5)
             proc=start(); ready(proc); a=login("a@example.com"); b=login("b@example.com")
             assert call("cart",token=a)["total_quantity"]==3
+            assert call("cart",guest=other)["total_quantity"]==1
+            call("cart/items","DELETE",{"code":"MN26"},guest=other)
             info=dict(recipient="Test",phone="0901234567",delivery="STANDARD",payment="CASH",
                 province="TP. Hồ Chí Minh",district="Quận 1",ward="Phường Bến Nghé",street="12 Nguyen Hue")
             call("checkout","POST",dict(info,ward="bad"),a,400)
@@ -126,6 +152,9 @@ def main():
             call(status_path,"PATCH",dict(status="CONFIRMED",expected_status="NEW"),a,403)
             call(status_path,"PATCH",dict(status="COMPLETED",expected_status="NEW"),admin,409)
             call(status_path,"PATCH",dict(status="INVALID",expected_status="NEW"),admin,400)
+            before_sold=call("admin/dishes/MN06",token=admin)["sold"]
+            call("admin/orders/"+failed["order_id"]+"/status","PATCH",dict(status="CONFIRMED",expected_status="NEW"),admin,409)
+            call("admin/orders/"+online["order_id"]+"/payment","POST",token=admin,expected=409)
             for previous,next_status in (("NEW","CONFIRMED"),("CONFIRMED","IN_TRANSIT"),("IN_TRANSIT","COMPLETED")):
                 updated=call(status_path,"PATCH",dict(status=next_status,expected_status=previous),admin)
                 assert updated["status"]==next_status
@@ -133,10 +162,28 @@ def main():
                 call(status_path,"PATCH",dict(status=next_status,expected_status=previous),admin,409)
                 call("orders/"+online["order_id"]+"/cancel","POST",{},a,409)
             call(status_path,"PATCH",dict(status="NEW",expected_status="COMPLETED"),admin,409)
+            assert call("admin/dishes/MN06",token=admin)["sold"]==before_sold+4
+            call("admin/orders/"+o["order_id"]+"/payment","POST",token=admin,expected=409)
+            # A separate cash order, owned by B, keeps A's order assertions intact.
+            call("cart/items","POST",{"code":"MN06","quantity":2},b)
+            cash=call("checkout","POST",dict(info,delivery="PICKUP"),b,201)
+            cash_path="admin/orders/"+cash["order_id"]
+            call(cash_path+"/payment","POST",token=b,expected=403)
+            call(cash_path+"/payment","POST",expected=401)
+            call(cash_path+"/payment","POST",token=admin,expected=409)
+            for previous,next_status in (("NEW","CONFIRMED"),("CONFIRMED","IN_TRANSIT"),("IN_TRANSIT","COMPLETED")):
+                call(cash_path+"/status","PATCH",dict(status=next_status,expected_status=previous),admin)
+            assert call("admin/dishes/MN06",token=admin)["sold"]==before_sold+6
+            paid=call(cash_path+"/payment","POST",token=admin)
+            assert paid["payment_status"]=="PAID" and paid["paid_at"] and not paid["payment_simulated"]
+            call(cash_path+"/payment","POST",token=admin,expected=409)
+            assert call("orders/"+cash["order_id"],token=b)["payment_status"]=="PAID"
             proc.terminate(); proc.wait(timeout=5)
             proc=start(); ready(proc)
             admin=login("admin@demo.com",env["NUTRIBITE_ADMIN_PASSWORD"],"admin")
             assert call("admin/orders/"+online["order_id"],token=admin)["status"]=="COMPLETED"
+            assert call(cash_path,token=admin)["payment_status"]=="PAID"
+            assert call("admin/dishes/MN06",token=admin)["sold"]==before_sold+6
             for path in ("manage_orders.html","order_detail.html"):
                 with urlopen(base+"/src/presentation/admin/orders/"+path,timeout=5) as res:
                     html=res.read().decode()
@@ -199,7 +246,7 @@ def main():
             with urlopen(base+"/src/presentation/admin/users/manage_users.html",timeout=5) as res:
                 html=res.read().decode()
                 assert "admin-users-api.js" in html and "group11.js" not in html
-            print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation, admin orders, admin users)")
+            print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation, admin orders, admin users, guest merge, sold count, cash payment)")
         finally:
             proc.terminate(); proc.wait(timeout=5)
 

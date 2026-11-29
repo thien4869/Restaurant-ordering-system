@@ -6,7 +6,8 @@
   const prefix = '/api/account/';
   const token = () => sessionStorage.getItem(key);
   const clear = () => sessionStorage.removeItem(key);
-  const go = (name) => location.replace(name + '.html');
+  const checkoutNext=new URLSearchParams(location.search).get('next')==='checkout';
+  const go = (name) => location.replace(name + '.html'+(name==='login'&&checkoutNext?'?next=checkout':''));
   async function request(path, method = 'GET', data, authenticated = false) {
     const headers = {};
     if (data !== undefined) headers['Content-Type'] = 'application/json';
@@ -25,7 +26,7 @@
   }
   document.querySelectorAll('.nav-pill a[href*="/admin/"], #cartBadge, .demo-note, a[href="forgot_password.html"]').forEach(el => el.remove());
   const links = document.querySelector('.auth-links');
-  if (page === 'login' && links) links.replaceChildren(Object.assign(document.createElement('a'), {href: 'register.html', textContent: 'Create account'}));
+  if (page === 'login' && links) links.replaceChildren(Object.assign(document.createElement('a'), {href: 'register.html'+(checkoutNext?'?next=checkout':''), textContent: 'Create account'}));
   const footer = document.querySelector('.web-footer');
   if (footer) footer.textContent = 'NutriBite · Group 11 · Live account preview';
   const accountLink = document.getElementById('accountLink');
@@ -61,7 +62,17 @@
         const result = await request('login', 'POST', data);
         sessionStorage.setItem(key, result.token);
         if(result.user.role==='admin') location.replace('../../admin/orders/manage_orders.html');
-        else go('profile');
+        else {
+          const guest=sessionStorage.getItem('nutribite_guest_cart_v1');
+          if(guest){
+            const res=await fetch('/api/cart/merge',{method:'POST',headers:{Authorization:'Bearer '+result.token,'X-Guest-Cart':guest},cache:'no-store'});
+            const merged=await res.json();
+            if(!res.ok)throw Error('Cart could not be merged. Sign in again to retry: '+(merged.error||'Request failed'));
+            sessionStorage.removeItem('nutribite_guest_cart_v1');
+            if(merged.capped_items.length)alert('Some combined quantities exceeded 99 per dish. Quantities were limited to 99.');
+          }
+          if(checkoutNext)location.replace('../checkout/checkout.html');else go('profile');
+        }
       }
     }, output);
   }

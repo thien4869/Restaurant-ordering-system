@@ -18,7 +18,11 @@
     }catch(e){featured.replaceChildren(node('p','Featured dishes unavailable. Please visit the menu.'));}
   }
   async function account(){
-    const token=sessionStorage.getItem(key);if(!token)return;
+    const token=sessionStorage.getItem(key);if(!token){
+      const guest=sessionStorage.getItem('nutribite_guest_cart_v1');
+      if(guest)try{const res=await fetch('/api/cart',{headers:{'X-Guest-Cart':guest},cache:'no-store'});if(res.ok){const cart=await res.json();document.getElementById('cartBadge').textContent=cart.total_quantity+' items';}}catch(e){}
+      return;
+    }
     const link=document.getElementById('accountLink');
     try{const u=await get('account/me',token);link.textContent='Account';link.href='../account/profile.html';
       if(u.role==='customer'){const cart=await get('cart',token);document.getElementById('cartBadge').textContent=cart.total_quantity+' items';}

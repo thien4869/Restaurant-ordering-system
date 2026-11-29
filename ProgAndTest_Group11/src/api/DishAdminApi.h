@@ -132,7 +132,8 @@ public:
                 (table("order_details")&&exists("SELECT 1 FROM order_details WHERE product_code=? LIMIT 1",code)) ||
                 (table("api_orders")&&exists("SELECT 1 FROM api_orders o,json_each(o.payload,'$.items') i WHERE json_extract(i.value,'$.code')=? LIMIT 1",code)) ||
                 (table("cart_items")&&exists("SELECT 1 FROM cart_items WHERE product_code=? LIMIT 1",code)) ||
-                (table("api_cart")&&exists("SELECT 1 FROM api_cart WHERE code=? LIMIT 1",code));
+                (table("api_cart")&&exists("SELECT 1 FROM api_cart WHERE code=? LIMIT 1",code)) ||
+                (table("api_guest_cart")&&exists("SELECT 1 FROM api_guest_cart WHERE code=? AND touched_at>=datetime('now','-7 days') LIMIT 1",code));
             if(referenced){
                 auto s=prepare("UPDATE products SET status='DISCONTINUED' WHERE code=?");bind(s,1,code);done(s);
                 exec("COMMIT");return {{"code",code},{"action","discontinued"}};
