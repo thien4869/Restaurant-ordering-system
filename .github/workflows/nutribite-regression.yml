@@ -1,0 +1,29 @@
+name: NutriBite regression checks
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ProgAndTest_Group11
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install C++ dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libboost1.83-dev libboost-json1.83-dev libsqlite3-dev libssl-dev python3
+      - name: Configure Debug API
+        run: cmake -S . -B build-api -DCMAKE_BUILD_TYPE=Debug -DGROUP11_BUILD_API=ON
+      - name: Build
+        run: cmake --build build-api --parallel 2
+      - name: Run regression checks
+        run: python3 tests/run_all_checks.py build-api

@@ -9,6 +9,14 @@ class UserRepository
 public:
     bool emailExists(const std::string &email) const;
     bool add(User user);
+    // Restore a persisted identity without assigning a new ID.
+    bool restore(User user) {
+        if (user.id <= 0 || user.id >= 2147483647 || emailExists(user.email)) return false;
+        for (const auto& existing : users) if (existing.id == user.id) return false;
+        if (nextId <= user.id) nextId = user.id + 1;
+        users.push_back(user);
+        return true;
+    }
     User *findByEmail(const std::string &email);
     const User *findByEmail(const std::string &email) const;
     std::vector<User> getAllUsers() const;

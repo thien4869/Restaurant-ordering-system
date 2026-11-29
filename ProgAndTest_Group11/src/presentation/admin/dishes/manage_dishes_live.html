@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NutriBite Admin | Manage Dishes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<link rel="stylesheet" href="../../assets/css/group11.css">
+</head>
+<body>
+<header class="admin-topbar"><div><a class="brand-logo" href="../../customer/menu/menu.html">Nutri<span>Bite</span></a><span class="brand-sub">Admin</span></div>
+<div class="admin-topbar-right"><a class="btn-soft" href="../../customer/menu/menu.html">Customer Menu</a><span id="headerAvatar" class="admin-avatar">A</span></div></header>
+<div class="admin-layout">
+<aside class="admin-sidebar"><nav class="sidebar-nav">
+<a class="sidebar-link active" href="manage_dishes.html">Menu</a><a class="sidebar-link" href="../orders/manage_orders.html">Orders</a><a class="sidebar-link" href="../users/manage_users.html">Users</a>
+</nav><button type="button" class="sidebar-logout">Logout</button></aside>
+<main class="admin-main" id="workspace">
+<div class="admin-header-row"><div><div class="breadcrumb">Admin / Menu Management</div><h1 class="page-title">All Dishes</h1><p>View, add, update and delete dishes on the restaurant menu.</p></div><button class="btn-brown" id="addDish" type="button" disabled>+ Add New Dish</button></div>
+<section class="table-card"><div class="table-controls"><input class="admin-input" id="search" placeholder="Search by Dish ID or name" aria-label="Search dishes"><select class="admin-select" id="category" aria-label="Category"><option value="">All categories</option></select><select class="admin-select" id="status" aria-label="Status"><option value="">All statuses</option><option>AVAILABLE</option><option>SOLD_OUT</option><option>DISCONTINUED</option></select><button type="button" class="btn-soft" id="searchBtn">Search</button></div><div id="dishMount"></div></section>
+<dialog class="web-dialog" id="dishDialog"><form class="web-form" id="dishForm" method="post">
+<h2 id="formTitle">Add New Dish</h2>
+<label class="web-field">Dish ID<input class="form-control" name="code" required maxlength="20" pattern="[A-Za-z0-9_\-]{1,20}"></label>
+<label class="web-field">Dish name<input class="form-control" name="name" required maxlength="150"></label>
+<label class="web-field">Category<select class="form-control" name="category_id" required></select></label>
+<label class="web-field">Price (VND)<input class="form-control" name="price" type="number" required min="0" max="999999999999" step="1"></label>
+<label class="web-field">Discount (%)<input class="form-control" name="discount" type="number" required min="0" max="100" step="1" value="0"></label>
+<label class="web-field">Status<select class="form-control" name="status"><option>AVAILABLE</option><option>SOLD_OUT</option><option>DISCONTINUED</option></select></label>
+<label class="web-field">Image (JPG/PNG, maximum 2 MB)<input class="form-control" name="image" type="file" accept="image/jpeg,image/png"></label>
+<label class="web-choice"><input type="checkbox" name="removeImage"> Remove current image</label>
+<img id="preview" alt="Dish preview" style="max-width:140px;max-height:100px;object-fit:cover" hidden>
+<label class="web-field">Short description<input class="form-control" name="description" maxlength="255"></label>
+<label class="web-field">Full description<textarea class="form-control" name="detail" maxlength="2000" rows="3"></textarea></label>
+<div id="formMessage" class="web-message" role="alert"></div>
+<div class="web-actions"><button type="submit" class="btn-brown">Save dish</button><button type="button" id="closeDialog" class="btn-soft">Cancel</button></div>
+</form></dialog>
+</main></div><footer class="web-footer">NutriBite · Group 11 · Live menu administration</footer>
+<script src="../../assets/js/admin-dishes-api.js"></script>
+</body></html>
