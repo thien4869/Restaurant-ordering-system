@@ -113,6 +113,7 @@ static Response web(const Request& req) {
     const std::string home="/src/presentation/customer/home/home.html";
     const std::string menu="/src/presentation/customer/menu/menu.html";
     const std::string detail="/src/presentation/customer/menu/dish_detail.html";
+    const std::string info="/src/presentation/customer/info/store_info.html";
     if(path=="/" || path=="/index.html") {
         Response res{http::status::found,req.version()}; res.set(http::field::location,home); res.keep_alive(false); res.prepare_payload(); return res;
     }
@@ -128,7 +129,8 @@ static Response web(const Request& req) {
     const bool dishesHtml=path=="/src/presentation/admin/dishes/manage_dishes.html";
     const bool usersHtml=path=="/src/presentation/admin/users/manage_users.html";
     const bool adminHtml=path=="/src/presentation/admin/orders/manage_orders.html" || path=="/src/presentation/admin/orders/order_detail.html" || usersHtml;
-    bool html=path==home || path==menu || path==detail || accountHtml || commerceHtml || adminHtml || dishesHtml;
+    const bool customerHtml=path==home || path==menu || path==detail || path==info || accountHtml || commerceHtml;
+    bool html=customerHtml || adminHtml || dishesHtml;
     if(html) type="text/html; charset=utf-8";
     else if(path==assets+"css/style.css" || path==assets+"css/group11.css") type="text/css; charset=utf-8";
     else if(path==assets+"js/app.js" || path==assets+"js/account-api.js" || path==assets+"js/commerce-api.js" || path==assets+"js/admin-orders-api.js" || path==assets+"js/admin-users-api.js" || path==assets+"js/admin-dishes-api.js" || path==assets+"js/home-api.js") type="application/javascript; charset=utf-8";
@@ -145,7 +147,7 @@ static Response web(const Request& req) {
     std::ostringstream content; content<<in.rdbuf();
     Response res{http::status::ok,req.version()}; res.set(http::field::content_type,type); res.set(http::field::cache_control,"no-store");
     res.set("X-Content-Type-Options","nosniff"); res.keep_alive(false); res.body()=content.str();
-    if(dishesHtml || path==home) {
+    if(dishesHtml || path==home || path==info) {
         res.set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     } else if(accountHtml || commerceHtml || adminHtml) {
         // In server mode never load the localStorage demo account handlers.
@@ -180,6 +182,27 @@ static Response web(const Request& req) {
         auto marker=res.body().find("<script src=\"../../assets/js/app.js\"></script>");
         if(marker==std::string::npos) throw std::runtime_error("Missing web script marker");
         res.body().insert(marker,"<script>window.NUTRIBITE_API_MODE=true;</script>\n<script src=\"../../assets/js/commerce-api.js\"></script>\n");
+    }
+    if(customerHtml) {
+        // One shared footer for live customer pages; old demo footer remains in source only.
+        std::ifstream footer(root/"customer/shared/footer.html",std::ios::binary);
+        if(!footer) throw std::runtime_error("Missing customer footer");
+        std::ostringstream fragment; fragment<<footer.rdbuf();
+        auto old=res.body().find("<footer class=\"web-footer\">");
+        if(old!=std::string::npos) {
+            auto end=res.body().find("</footer>",old);
+            if(end==std::string::npos) throw std::runtime_error("Missing footer end");
+            res.body().replace(old,end+9-old,fragment.str());
+        } else {
+            auto end=res.body().find("</body>");
+            if(end==std::string::npos) throw std::runtime_error("Missing body end");
+            res.body().insert(end,fragment.str()+"\n");
+        }
+        if(path==menu || path==detail) {
+            auto head=res.body().find("</head>");
+            if(head==std::string::npos) throw std::runtime_error("Missing head end");
+            res.body().insert(head,"<link rel=\"stylesheet\" href=\"../../assets/css/group11.css\">\n");
+        }
     }
     res.prepare_payload(); return res;
 }

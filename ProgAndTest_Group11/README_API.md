@@ -68,3 +68,7 @@ GET/POST /api/admin/dishes, GET/PATCH/DELETE /api/admin/dishes/{code} require ad
 ## UI polish and customer Home
 
 The root URL redirects to a distinct customer Home page. Home loads live categories and available featured dishes and displays account/cart state without demo localStorage. Customer navigation Home links and brand links point to Home; Menu remains separate. Category cards deep-link to the appropriate menu filter. Admin Orders, Users and Menu tables share padded rows, status chips, compact search and aligned actions. Customer history/cart and order details have improved spacing; responsive navigation and dish dialog have bounded overflow. Existing APIs and SQLite data are unchanged. Existing six static dish photos and uploaded photos are used; remaining dishes retain placeholders until suitable photos are provided.
+
+## Customer footer and store information
+
+Every allowlisted customer HTML page receives one shared footer from `src/presentation/customer/shared/footer.html`; the admin pages retain their compact footer. Policy and support links open anchored sections in `src/presentation/customer/info/store_info.html`. Official phone, email, address and hours are intentionally marked To be updated; edit both files when actual store details are provided. The policy information reflects local demo behavior and is not a verified commercial/legal policy. The account smoke test checks footer presence, information sections and exclusion from the admin page. No changes to SQLite or business APIs.

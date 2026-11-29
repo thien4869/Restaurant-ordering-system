@@ -100,14 +100,23 @@ def main():
                 assert 'home-api.js' in home_html and 'homeFeatured' in home_html
             for page in ('home/home', 'menu/menu', 'menu/dish_detail', 'account/login',
                          'account/register', 'account/profile', 'cart/cart', 'checkout/checkout',
-                         'checkout/order_confirmation', 'orders/history', 'orders/order_detail'):
+                         'checkout/order_confirmation', 'orders/history', 'orders/order_detail', 'info/store_info'):
                 url = base + customer_root + page + '.html'
                 with urlopen(url, timeout=5) as res:
                     parsed = Links()
-                    parsed.feed(res.read().decode())
+                    html = res.read().decode()
+                    parsed.feed(html)
+                    assert html.count('id="customerFooter"') == 1, page
+                    assert 'class="web-footer"' not in html, page
+                    assert 'Official store details have not been provided.' in html, page
+                    if page == 'info/store_info':
+                        for section in ('about','ordering','delivery','payment','cancellation','privacy','contact','faq'):
+                            assert 'id="'+section+'"' in html
                 for label, expected_path in [('Home', 'home/home.html'), ('Menu', 'menu/menu.html')]:
                     targets = [urlparse(urljoin(url, href)).path for href, text in parsed.links if text.strip() == label]
                     assert targets and all(t == customer_root + expected_path for t in targets), (page, label, targets)
+            with urlopen(base + '/src/presentation/admin/orders/manage_orders.html', timeout=5) as res:
+                assert 'id="customerFooter"' not in res.read().decode()
             # Server mode must serve real account pages, not demo handlers.
             for page in ('login', 'register', 'profile'):
                 with urlopen(base + '/src/presentation/customer/account/' + page + '.html', timeout=5) as res:
@@ -143,7 +152,7 @@ def main():
             call(prefix+'register', 'POST', info, expected=409)
             admin2 = call(prefix+'login', 'POST', dict(email='admin@demo.com',password=env['NUTRIBITE_ADMIN_PASSWORD'],role='admin'))
             assert admin2['user']['id'] == admin['user']['id']
-            print('Account API HTTP smoke: PASS (registration, validation, role, login, profile, logout, admin, static pages, SQLite restart, Home navigation)')
+            print('Account API HTTP smoke: PASS (registration, validation, role, login, profile, logout, admin, static pages, SQLite restart, Home navigation, shared footer)')
         finally:
             proc.terminate()
             proc.wait(timeout=5)
