@@ -118,3 +118,14 @@
 .info-section details p{margin:8px 0 0;}
 @media(max-width:980px){.customer-footer-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;}.info-layout{grid-template-columns:1fr;}.info-nav{position:static;grid-template-columns:repeat(2,minmax(0,1fr));}.info-nav h2{grid-column:1/-1;}.info-section{scroll-margin-top:150px;}}
 @media(max-width:560px){.customer-footer{padding:30px 20px 0;}.customer-footer-grid{grid-template-columns:1fr;gap:25px;}.customer-footer-bottom{flex-direction:column;}.info-contact{grid-template-columns:1fr;gap:4px;}.info-contact dd{margin-bottom:8px;}}
+
+
+/* Role-verified return link, visually distinct from customer actions. */
+.site-header .return-admin{display:inline-flex;align-items:center;justify-content:center;min-height:36px;background:var(--brown);color:white;border-radius:10px;white-space:nowrap;}
+.site-header .return-admin:hover,.site-header .return-admin:focus-visible{background:var(--brown-hover);}
+.site-header .return-admin[hidden]{display:none!important;}
+.site-header .header-actions{flex-wrap:wrap;}
+.info-contact a{color:var(--brown);text-decoration:underline;}
+.customer-footer a[href^="tel:"],.customer-footer a[href^="mailto:"]{text-decoration:underline;text-underline-offset:3px;}
+@media(max-width:1200px){.site-header{padding-left:20px;padding-right:20px;gap:10px;}.site-header .nav-pill a{padding-left:13px;padding-right:13px;}.site-header .header-actions{gap:8px;}}
+@media(max-width:980px){.site-header .return-admin{font-size:12px;}}

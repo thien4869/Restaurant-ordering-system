@@ -133,7 +133,7 @@ static Response web(const Request& req) {
     bool html=customerHtml || adminHtml || dishesHtml;
     if(html) type="text/html; charset=utf-8";
     else if(path==assets+"css/style.css" || path==assets+"css/group11.css") type="text/css; charset=utf-8";
-    else if(path==assets+"js/app.js" || path==assets+"js/account-api.js" || path==assets+"js/commerce-api.js" || path==assets+"js/admin-orders-api.js" || path==assets+"js/admin-users-api.js" || path==assets+"js/admin-dishes-api.js" || path==assets+"js/home-api.js") type="application/javascript; charset=utf-8";
+    else if(path==assets+"js/app.js" || path==assets+"js/account-api.js" || path==assets+"js/commerce-api.js" || path==assets+"js/admin-orders-api.js" || path==assets+"js/admin-users-api.js" || path==assets+"js/admin-dishes-api.js" || path==assets+"js/home-api.js" || path==assets+"js/customer-nav-api.js") type="application/javascript; charset=utf-8";
     else if(path.compare(0,(assets+"img/").size(),assets+"img/")==0) {
         auto name=path.substr((assets+"img/").size());
         if(name.size()<5 || name.substr(name.size()-4)!=".jpg" || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")!=std::string::npos || name.find("..")!=std::string::npos) return fail();
@@ -198,6 +198,9 @@ static Response web(const Request& req) {
             if(end==std::string::npos) throw std::runtime_error("Missing body end");
             res.body().insert(end,fragment.str()+"\n");
         }
+        auto bodyEnd=res.body().find("</body>");
+        if(bodyEnd==std::string::npos) throw std::runtime_error("Missing body end");
+        res.body().insert(bodyEnd,"<script src=\"../../assets/js/customer-nav-api.js\"></script>\n");
         if(path==menu || path==detail) {
             auto head=res.body().find("</head>");
             if(head==std::string::npos) throw std::runtime_error("Missing head end");

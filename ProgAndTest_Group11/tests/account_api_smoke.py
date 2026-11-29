@@ -108,7 +108,10 @@ def main():
                     parsed.feed(html)
                     assert html.count('id="customerFooter"') == 1, page
                     assert 'class="web-footer"' not in html, page
-                    assert 'Official store details have not been provided.' in html, page
+                    assert '0934174331' in html and 'NutriBite@gmail.com' in html, page
+                    assert 'tel:0934174331' in html and 'mailto:NutriBite@gmail.com' in html, page
+                    assert 'customer-nav-api.js' in html, page
+                    assert 'To be updated' not in html, page
                     if page == 'info/store_info':
                         for section in ('about','ordering','delivery','payment','cancellation','privacy','contact','faq'):
                             assert 'id="'+section+'"' in html
@@ -117,6 +120,11 @@ def main():
                     assert targets and all(t == customer_root + expected_path for t in targets), (page, label, targets)
             with urlopen(base + '/src/presentation/admin/orders/manage_orders.html', timeout=5) as res:
                 assert 'id="customerFooter"' not in res.read().decode()
+            with urlopen(base + '/src/presentation/assets/js/customer-nav-api.js', timeout=5) as res:
+                nav_js = res.read().decode()
+                assert '/api/account/me' in nav_js and 'returnToAdmin' in nav_js
+            assert call(prefix+'me', token=admin['token'])['role']=='admin'
+            call(prefix+'me', token=token, expected=401)
             # Server mode must serve real account pages, not demo handlers.
             for page in ('login', 'register', 'profile'):
                 with urlopen(base + '/src/presentation/customer/account/' + page + '.html', timeout=5) as res:

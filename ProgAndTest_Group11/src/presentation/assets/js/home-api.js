@@ -20,7 +20,7 @@
   async function account(){
     const token=sessionStorage.getItem(key);if(!token)return;
     const link=document.getElementById('accountLink');
-    try{const u=await get('account/me',token);link.textContent=u.role==='admin'?'Admin':'Account';link.href=u.role==='admin'?'../../admin/orders/manage_orders.html':'../account/profile.html';
+    try{const u=await get('account/me',token);link.textContent='Account';link.href='../account/profile.html';
       if(u.role==='customer'){const cart=await get('cart',token);document.getElementById('cartBadge').textContent=cart.total_quantity+' items';}
     }catch(e){if(e.status===401)sessionStorage.removeItem(key);}
   }

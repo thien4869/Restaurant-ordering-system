@@ -71,4 +71,8 @@ The root URL redirects to a distinct customer Home page. Home loads live categor
 
 ## Customer footer and store information
 
-Every allowlisted customer HTML page receives one shared footer from `src/presentation/customer/shared/footer.html`; the admin pages retain their compact footer. Policy and support links open anchored sections in `src/presentation/customer/info/store_info.html`. Official phone, email, address and hours are intentionally marked To be updated; edit both files when actual store details are provided. The policy information reflects local demo behavior and is not a verified commercial/legal policy. The account smoke test checks footer presence, information sections and exclusion from the admin page. No changes to SQLite or business APIs.
+Every allowlisted customer HTML page receives one shared footer from `src/presentation/customer/shared/footer.html`; the admin pages retain their compact footer. Policy and support links open anchored sections in `src/presentation/customer/info/store_info.html`. Store phone, email, address and hours supplied by the project owner appear in the footer and contact section; update both files if the contact details change. Phone and email are clickable. The policy information reflects local demo behavior and is not a verified commercial/legal policy. The account smoke test checks footer presence, information sections and exclusion from the admin page. No changes to SQLite or business APIs.
+
+### Return to administrator panel
+
+Every live customer page loads `customer-nav-api.js`. It requests `/api/account/me` with the current bearer token and reveals the Admin Panel link only if the server confirms administrator role. It remains hidden for guests, customers, expired sessions and failed requests. The link returns to Manage Orders without signing in again. Admin endpoints keep their existing server-side authorization. Browser role visibility still requires manual UI testing.
