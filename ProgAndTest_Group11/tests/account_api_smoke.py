@@ -75,6 +75,39 @@ def main():
             call(prefix+'me', token=token, expected=401)
             call(prefix+'recover', 'POST', {'email':info['email']}, expected=404)
             call(prefix+'login', expected=405)
+            # Home and Menu must remain distinct on every live customer page.
+            from html.parser import HTMLParser
+            from urllib.parse import urljoin, urlparse
+            class Links(HTMLParser):
+                def __init__(self):
+                    super().__init__()
+                    self.current = None
+                    self.links = []
+                def handle_starttag(self, tag, attrs):
+                    if tag == 'a':
+                        self.current = [dict(attrs).get('href', ''), '']
+                def handle_data(self, data):
+                    if self.current is not None:
+                        self.current[1] += data
+                def handle_endtag(self, tag):
+                    if tag == 'a' and self.current is not None:
+                        self.links.append(self.current)
+                        self.current = None
+            customer_root = '/src/presentation/customer/'
+            with urlopen(base + '/', timeout=5) as res:
+                assert urlparse(res.geturl()).path == customer_root + 'home/home.html'
+                home_html = res.read().decode()
+                assert 'home-api.js' in home_html and 'homeFeatured' in home_html
+            for page in ('home/home', 'menu/menu', 'menu/dish_detail', 'account/login',
+                         'account/register', 'account/profile', 'cart/cart', 'checkout/checkout',
+                         'checkout/order_confirmation', 'orders/history', 'orders/order_detail'):
+                url = base + customer_root + page + '.html'
+                with urlopen(url, timeout=5) as res:
+                    parsed = Links()
+                    parsed.feed(res.read().decode())
+                for label, expected_path in [('Home', 'home/home.html'), ('Menu', 'menu/menu.html')]:
+                    targets = [urlparse(urljoin(url, href)).path for href, text in parsed.links if text.strip() == label]
+                    assert targets and all(t == customer_root + expected_path for t in targets), (page, label, targets)
             # Server mode must serve real account pages, not demo handlers.
             for page in ('login', 'register', 'profile'):
                 with urlopen(base + '/src/presentation/customer/account/' + page + '.html', timeout=5) as res:
@@ -110,7 +143,7 @@ def main():
             call(prefix+'register', 'POST', info, expected=409)
             admin2 = call(prefix+'login', 'POST', dict(email='admin@demo.com',password=env['NUTRIBITE_ADMIN_PASSWORD'],role='admin'))
             assert admin2['user']['id'] == admin['user']['id']
-            print('Account API HTTP smoke: PASS (registration, validation, role, login, profile, logout, admin, static pages, SQLite restart)')
+            print('Account API HTTP smoke: PASS (registration, validation, role, login, profile, logout, admin, static pages, SQLite restart, Home navigation)')
         finally:
             proc.terminate()
             proc.wait(timeout=5)
