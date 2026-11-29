@@ -110,10 +110,11 @@ static Response web(const Request& req) {
     auto fail=[&](){return reply(req,http::status::not_found,json::object{{"error","Page not available in API preview"}});};
     if(req.method()!=http::verb::get) return fail();
     std::string path(req.target()); path=path.substr(0,path.find('?'));
+    const std::string home="/src/presentation/customer/home/home.html";
     const std::string menu="/src/presentation/customer/menu/menu.html";
     const std::string detail="/src/presentation/customer/menu/dish_detail.html";
     if(path=="/" || path=="/index.html") {
-        Response res{http::status::found,req.version()}; res.set(http::field::location,menu); res.keep_alive(false); res.prepare_payload(); return res;
+        Response res{http::status::found,req.version()}; res.set(http::field::location,home); res.keep_alive(false); res.prepare_payload(); return res;
     }
     const std::string assets="/src/presentation/assets/";
     std::string type;
@@ -127,10 +128,10 @@ static Response web(const Request& req) {
     const bool dishesHtml=path=="/src/presentation/admin/dishes/manage_dishes.html";
     const bool usersHtml=path=="/src/presentation/admin/users/manage_users.html";
     const bool adminHtml=path=="/src/presentation/admin/orders/manage_orders.html" || path=="/src/presentation/admin/orders/order_detail.html" || usersHtml;
-    bool html=path==menu || path==detail || accountHtml || commerceHtml || adminHtml || dishesHtml;
+    bool html=path==home || path==menu || path==detail || accountHtml || commerceHtml || adminHtml || dishesHtml;
     if(html) type="text/html; charset=utf-8";
     else if(path==assets+"css/style.css" || path==assets+"css/group11.css") type="text/css; charset=utf-8";
-    else if(path==assets+"js/app.js" || path==assets+"js/account-api.js" || path==assets+"js/commerce-api.js" || path==assets+"js/admin-orders-api.js" || path==assets+"js/admin-users-api.js" || path==assets+"js/admin-dishes-api.js") type="application/javascript; charset=utf-8";
+    else if(path==assets+"js/app.js" || path==assets+"js/account-api.js" || path==assets+"js/commerce-api.js" || path==assets+"js/admin-orders-api.js" || path==assets+"js/admin-users-api.js" || path==assets+"js/admin-dishes-api.js" || path==assets+"js/home-api.js") type="application/javascript; charset=utf-8";
     else if(path.compare(0,(assets+"img/").size(),assets+"img/")==0) {
         auto name=path.substr((assets+"img/").size());
         if(name.size()<5 || name.substr(name.size()-4)!=".jpg" || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")!=std::string::npos || name.find("..")!=std::string::npos) return fail();
@@ -144,7 +145,7 @@ static Response web(const Request& req) {
     std::ostringstream content; content<<in.rdbuf();
     Response res{http::status::ok,req.version()}; res.set(http::field::content_type,type); res.set(http::field::cache_control,"no-store");
     res.set("X-Content-Type-Options","nosniff"); res.keep_alive(false); res.body()=content.str();
-    if(dishesHtml) {
+    if(dishesHtml || path==home) {
         res.set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     } else if(accountHtml || commerceHtml || adminHtml) {
         // In server mode never load the localStorage demo account handlers.

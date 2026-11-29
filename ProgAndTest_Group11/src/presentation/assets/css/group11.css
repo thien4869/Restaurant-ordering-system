@@ -55,3 +55,31 @@
 #dishDialog input[type=file]{max-width:100%;}
 @media(max-width:980px){.admin-main .table-card{padding:16px;}}
 @media(max-width:600px){.live-order-row,.live-cart-row{grid-template-columns:1fr;}.live-order-side{align-items:flex-start;}.live-cart-row .web-actions{justify-content:flex-start;}#dishDialog .web-form{grid-template-columns:1fr;}}
+
+
+/* Distinct customer Home page, shared NutriBite design tokens. */
+.home-page{max-width:1260px;margin:0 auto;padding:36px 28px 60px;}
+.home-hero{display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:center;background:#fff;border:1px solid var(--border);border-radius:24px;padding:32px;box-shadow:var(--shadow-card);}
+.home-hero h1{font-size:clamp(32px,4vw,58px);line-height:1.07;letter-spacing:-1.8px;margin:12px 0 18px;}
+.home-hero p{color:var(--text-muted);font-size:16px;line-height:1.6;max-width:490px;}
+.home-hero .web-actions{margin-top:25px;}
+.home-hero .btn-orange-lg,.home-hero .btn-soft{display:inline-flex;align-items:center;justify-content:center;min-height:44px;}
+.home-hero img{width:100%;height:340px;object-fit:cover;border-radius:18px;}
+.home-section{margin-top:38px;}.home-section h2{font-size:26px;margin-bottom:16px;}.home-section .admin-header-row h2{margin:0;}
+.home-categories{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;}
+.home-category{background:white;border:1px solid var(--border);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:8px;transition:transform .15s;}
+.home-category:hover{transform:translateY(-2px);border-color:var(--orange);}
+.home-category span,.home-category-link{color:var(--orange);font-size:13px;font-weight:600;}
+.home-featured{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;}
+.home-dish{background:#fff;border:1px solid var(--border);border-radius:16px;padding:16px;min-width:0;display:grid;gap:10px;align-content:start;}
+.home-dish:hover{border-color:var(--orange);}
+.home-dish img,.home-image-placeholder{width:100%;height:170px;border-radius:12px;object-fit:cover;background:#f6eee5;}
+.home-image-placeholder{display:grid;place-items:center;color:var(--text-muted);font-size:14px;}
+.home-dish h3{font-size:17px;overflow-wrap:anywhere;}.home-dish p{font-size:14px;color:var(--text-muted);}
+.home-dish .home-price{font-size:19px;font-weight:800;color:var(--brown);}
+.home-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;}
+.home-step{padding:20px;border-radius:14px;border:1px solid var(--border);background:#fff;}
+.home-step strong{display:block;color:var(--brown);margin-bottom:8px;}
+.home-step p{color:var(--text-muted);font-size:14px;}
+@media(max-width:980px){.home-hero{grid-template-columns:1fr;gap:22px;}.home-hero img{height:260px;}.home-categories{grid-template-columns:repeat(2,1fr);}.home-featured{grid-template-columns:repeat(2,1fr);}}
+@media(max-width:600px){.home-page{padding:20px 14px 40px;}.home-hero{padding:20px;}.home-hero img{height:210px;}.home-featured,.home-steps{grid-template-columns:1fr;}}

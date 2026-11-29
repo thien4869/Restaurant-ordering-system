@@ -1109,3 +1109,10 @@ textarea.form-control {
 }
 
 [hidden]{display:none!important}
+
+
+/* Keep customer navigation and menu toolbar compact on narrow screens. */
+.menu-toolbar .toolbar-controls{flex-wrap:wrap;}
+.menu-toolbar .search-box{max-width:100%;}
+.menu-toolbar .pill-input{min-width:0;}
+@media(max-width:700px){.site-header .nav-pill{order:3;width:100%;justify-content:center;gap:3px;padding:5px;}.site-header .nav-pill a{padding:8px 12px;font-size:13px;}.site-header .header-actions{gap:6px;}.site-header .icon-circle{display:none;}.site-header .cart-pill{height:36px;padding:0 12px;}.menu-toolbar .toolbar-controls{width:100%;}.menu-toolbar .search-box{flex:1 1 220px;}.menu-toolbar .pill-select{max-width:100%;}.cat-tabs{flex-wrap:wrap;}}
