@@ -262,6 +262,17 @@ def main():
             with urlopen(base+"/src/presentation/admin/users/manage_users.html",timeout=5) as res:
                 html=res.read().decode()
                 assert "admin-users-api.js" in html and "group11.js" not in html
+            # A historical random-format ID remains readable and searchable.
+            legacy_id="ORD-"+"a1"*16
+            with closing(sqlite3.connect(db)) as connection:
+                row=connection.execute("SELECT user_id,payload FROM api_orders WHERE order_id=?",(cash["order_id"],)).fetchone()
+                snapshot=json.loads(row[1]);snapshot["order_id"]=legacy_id
+                connection.execute("INSERT INTO api_orders(order_id,user_id,payload) VALUES(?,?,?)",(legacy_id,row[0],json.dumps(snapshot)))
+                connection.commit()
+            b=login("b@example.com")
+            assert call("orders/"+legacy_id,token=b)["order_id"]==legacy_id
+            assert call("admin/orders?q="+legacy_id,token=admin)["total_items"]==1
+            call("orders/"+legacy_id,token=admin,expected=403)
         finally:
             proc.terminate(); proc.wait(timeout=5)
     print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation, admin orders, admin users, guest merge, sold count, cash payment, sequential order IDs)")

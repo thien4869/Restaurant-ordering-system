@@ -120,19 +120,19 @@
         }, output);
       }
       const security=document.createElement('section');security.className='web-card auth-card';
-      security.innerHTML='<h2>Account security</h2><form class="web-form" id="changePassword"><label class="web-field">Current password<input class="form-control" name="current_password" type="password" autocomplete="current-password" required maxlength="128"></label><label class="web-field">New password<input class="form-control" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><label class="web-field">Confirm new password<input class="form-control" name="confirm" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><p class="web-message" role="alert"></p><button class="btn-soft" type="submit">Change password</button></form>';
+      security.innerHTML='<h2>Account security</h2><form class="web-form" id="changePassword" method="post" action="/api/account/password"><label class="web-field">Current password<input class="form-control" name="current_password" type="password" autocomplete="current-password" required maxlength="128"></label><label class="web-field">New password<input class="form-control" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><label class="web-field">Confirm new password<input class="form-control" name="confirm" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><p class="web-message" role="alert"></p><button class="btn-soft" type="submit">Change password</button></form>';
       const change=security.querySelector('#changePassword');
       submit(change,async data=>{
         await request('password','POST',data,true);
         clear();alert('Password changed. All sessions have been signed out.');go('login');
       },change.querySelector('.web-message'));
       if(u.role==='customer'){
-        const recovery=document.createElement('form');recovery.className='web-form';
-        recovery.innerHTML='<h3>Recovery code</h3><p>Generate a single-use code now and store it privately offline. If you forget your password, use this code to reset it. Generating another code replaces the previous one.</p><label class="web-field">Current password<input class="form-control" name="current_password" type="password" autocomplete="current-password" required maxlength="128"></label><p class="web-message" role="alert"></p><label class="web-field" hidden>Save this code securely<input class="form-control" readonly autocomplete="off"></label><button class="btn-soft" type="submit">Generate recovery code</button>';
+        const recovery=document.createElement('form');recovery.className='web-form';recovery.method='post';recovery.action='/api/account/recovery-code';
+        recovery.innerHTML='<h3>Recovery code</h3><p>Generate a single-use code now and store it privately offline. If you forget your password, use this code to reset it. Generating another code replaces the previous one.</p><label class="web-field">Current password<input class="form-control" name="current_password" type="password" autocomplete="current-password" required maxlength="128"></label><p class="web-message" role="alert"></p><label class="web-field" hidden style="display:none">Save this code securely<input class="form-control" readonly autocomplete="off"></label><button class="btn-soft" type="submit">Generate recovery code</button>';
         const codeField=recovery.querySelector('input[readonly]');
         submit(recovery,async data=>{
           const result=await request('recovery-code','POST',{current_password:data.current_password},true);
-          recovery.reset();codeField.value=result.recovery_code;codeField.closest('label').hidden=false;
+          recovery.reset();codeField.value=result.recovery_code;codeField.closest('label').hidden=false;codeField.closest('label').style.display='';
           message(recovery.querySelector('.web-message'),'Save your code now. It is shown only once.',true);
         },recovery.querySelector('.web-message'));
         security.append(recovery);

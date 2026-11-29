@@ -215,10 +215,30 @@ def main():
             else:raise RuntimeError('API did not restart')
             assert call(prefix+'login','POST',user_login)['user']['id']==added['id']
             call(prefix+'recover','POST',dict(reset,recovery_code=fresh),expected=401)
-            print('Account API HTTP smoke: PASS (registration, validation, role, login, profile, logout, admin, static pages, SQLite restart, Home navigation, shared footer, login throttling, password change, single-use recovery)')
+            # An unused recovery code survives restart (only a hash is stored).
+            active=call(prefix+'login','POST',user_login)['token']
+            durable=call(prefix+'recovery-code','POST',{'current_password':user_login['password']},active)['recovery_code']
+            import sqlite3
+            from contextlib import closing
+            with closing(sqlite3.connect(str(Path(tmp)/'test.db'))) as connection:
+                saved=connection.execute('SELECT code_hash FROM api_recovery_codes WHERE user_id=?',(added['id'],)).fetchone()[0]
+                assert durable not in saved and len(saved)==97
+            proc.terminate();proc.wait(timeout=5)
+            proc=subprocess.Popen([str(executable),str(Path(tmp)/'test.db'),str(port)],env=clean_env,cwd=Path(__file__).resolve().parents[1],stdout=subprocess.DEVNULL)
+            for _ in range(100):
+                try:
+                    call('/api/health');break
+                except OSError:
+                    if proc.poll() is not None:raise RuntimeError('API process exited after restart')
+                    time.sleep(.05)
+            else:raise RuntimeError('API did not restart')
+            call(prefix+'recover','POST',dict(reset,recovery_code=durable))
+            call(prefix+'recover','POST',dict(reset,recovery_code=durable),expected=401)
+            assert call(prefix+'login','POST',dict(user_login,password=reset['password']))['user']['id']==added['id']
         finally:
             proc.terminate()
             proc.wait(timeout=5)
+    print('Account API HTTP smoke: PASS (registration, validation, role, login, profile, logout, admin, static pages, SQLite restart, Home navigation, shared footer, login throttling, password change, single-use recovery)')
 
 
 if __name__ == '__main__':
