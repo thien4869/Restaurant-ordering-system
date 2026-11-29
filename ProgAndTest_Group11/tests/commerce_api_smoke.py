@@ -188,7 +188,10 @@ def main():
             assert call("admin/dishes/MN06",token=admin)["sold"]==before_sold+6
             call(cash_path+"/payment","POST",token=admin,expected=409)
             import sqlite3
-            with sqlite3.connect(db) as connection:
+            from contextlib import closing
+            # sqlite3.Connection's context manager commits/rolls back, but does not close.
+            # Explicit closure is required before TemporaryDirectory cleanup on Windows.
+            with closing(sqlite3.connect(db)) as connection:
                 assert connection.execute("SELECT COUNT(*) FROM api_cash_payment_log WHERE order_id=?",(cash["order_id"],)).fetchone()[0]==1
             for path in ("manage_orders.html","order_detail.html"):
                 with urlopen(base+"/src/presentation/admin/orders/"+path,timeout=5) as res:
@@ -252,9 +255,9 @@ def main():
             with urlopen(base+"/src/presentation/admin/users/manage_users.html",timeout=5) as res:
                 html=res.read().decode()
                 assert "admin-users-api.js" in html and "group11.js" not in html
-            print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation, admin orders, admin users, guest merge, sold count, cash payment)")
         finally:
             proc.terminate(); proc.wait(timeout=5)
+    print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation, admin orders, admin users, guest merge, sold count, cash payment)")
 
 if __name__=="__main__":
     main()
