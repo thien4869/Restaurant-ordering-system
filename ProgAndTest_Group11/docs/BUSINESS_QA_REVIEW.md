@@ -6,18 +6,18 @@ Scope: live REST integration, branch feature/rest-api. Review date: 2026-11-29. 
 
 | ID | Specification section | Current implementation / gap | Evidence status |
 |---|---|---|---|
-| QA-MENU-01 | IV.2–3 Browse/Search | Category, 20/page, sorts, diacritic-insensitive search, detail increments views, sold out visible and discontinued hidden. Sold count now increments on transition to COMPLETED (new revision, not yet tested); historical baseline is unchanged. | TV1 original unit suite PASS; Windows live menu self-test and dish HTTP suite PASS |
+| QA-MENU-01 | IV.2–3 Browse/Search | Category, 20/page, sorts, diacritic-insensitive search, detail increments views, sold out visible and discontinued hidden. Sold count now increments on transition to COMPLETED (Windows regression PASS); historical baseline is unchanged. | TV1 original unit suite PASS; Windows live menu self-test and dish HTTP suite PASS |
 | QA-DISH-01 | IV.4 Manage Dish | Admin CRUD, status/category filter, JPG/PNG 2 MB, referenced dishes discontinued instead of physical deletion. Status summary not currently shown in the live table. | Windows dish HTTP suite PASS |
 | QA-ACC-01 | IV.5–7 Login/Register/Update Profile | Customer registration, role checks, persistent salted hashes, name/phone; delivery address now editable in profile. Address is free text, not automatic checkout location selection. | Windows account HTTP suite PASS |
 | QA-ACC-02 | IV.8 Reset Password | Not exposed; requires verified email/code, expiry and secure delivery. Do not enable insecure prototype reset. | Open, external service/configuration required |
 | QA-USR-01 | IV.9 Manage User | List/search/page/edit/disable, admin creation of customer now added. Admin accounts protected. Soft deletion retains order records, diverging from literal removal of all associated information; needs team approval. | Windows commerce HTTP suite PASS |
-| QA-CART-01 | IV.10 Manage Cart | Customer cart, quantities 1–99, line totals, unavailable items blocked. Guest cart and transactional sign-in merge now implemented (new revision, not yet tested); checkout still requires sign-in. | TV2 original unit suite PASS; Windows commerce HTTP suite PASS (implemented scope) |
-| QA-CHK-01 | IV.11 Checkout | Server repricing, location validation, atomic order/cart update, cash/simulated success and failure, confirmation. Actual online payment not integrated; spec IV.11 names payment service only if integrated, section I describes real online connection. Cash settlement by administrator now implemented for IN_TRANSIT/COMPLETED orders (new revision, not yet tested). No card details collected. Sample delivery locations need updating if required. | TV2 original unit suite PASS; Windows commerce HTTP suite PASS (implemented scope) |
+| QA-CART-01 | IV.10 Manage Cart | Customer cart, quantities 1–99, line totals, unavailable items blocked. Guest cart and transactional sign-in merge now implemented (Windows regression PASS); checkout still requires sign-in. | TV2 original unit suite PASS; Windows commerce HTTP suite PASS (implemented scope) |
+| QA-CHK-01 | IV.11 Checkout | Server repricing, location validation, atomic order/cart update, cash/simulated success and failure, confirmation. Actual online payment not integrated; spec IV.11 names payment service only if integrated, section I describes real online connection. Cash settlement by administrator now implemented for IN_TRANSIT/COMPLETED orders (Windows regression PASS). No card details collected. Sample delivery locations need updating if required. | TV2 original unit suite PASS; Windows commerce HTTP suite PASS (implemented scope) |
 | QA-ORD-01 | IV.12–13 View/Cancel | Owner-only details, quantity/unit price/subtotal, only NEW customer cancellation. | TV4 original suite PASS; Windows commerce HTTP suite PASS (implemented scope) |
 | QA-ADM-01 | IV.14 Manage Order | Admin search/detail/status, transition guard and status audit, terminal states protected. Admin may cancel CONFIRMED by integration decision. | TV4 original suite PASS; Windows commerce HTTP suite PASS (implemented scope) |
 | QA-CON-01 | III Supplementary/Design constraints | REST loopback and SQLite differ from original PHP/MySQL/CentOS. Single-thread preview not a production scalability test. Confirm current platform with instructor; no production security sign-off. | Open |
 
-Other differences: random order IDs rather than ORD-YYYYMMDD-NNNN, UNPAID instead of PENDING, TV5 user page size 10 vs shared 20-row convention. Preserve existing records, document these choices and obtain team agreement before changing contracts. Password recovery is outstanding; guest cart, sold-count synchronization and payment settlement have been implemented in a new revision awaiting regression execution. No destructive migration or real payment integration has been attempted.
+Other differences: random order IDs rather than ORD-YYYYMMDD-NNNN, UNPAID instead of PENDING, TV5 user page size 10 vs shared 20-row convention. Preserve existing records, document these choices and obtain team agreement before changing contracts. Password recovery is outstanding; guest cart, sold-count synchronization and payment settlement have passed Windows regression testing. No destructive migration or real payment integration has been attempted.
 
 ## Actual execution evidence
 
@@ -42,6 +42,19 @@ Final output: `ALL CHECK SUITES PASSED`. Four of four suites passed; this is not
 2. Check successful and rejected order transitions, cross-account access, stale total, unavailable items, image upload, restart, new profile address and admin-created customer. The smoke tests use temporary SQLite databases.
 3. Resolve or agree scope for open gaps and confirm platform/architecture with the instructor. No PASS without execution evidence. Do not merge draft PR #20 solely on the basis of this audit.
 
-### Next implementation revision (pending execution)
+### Guest cart, sold count and cash payment revision (Windows regression PASS)
 
-Guest cart with transactional merge, completion-only sold counter, and administrator cash confirmation have been implemented after the passing Windows baseline. Failed simulated online payments cannot advance toward fulfillment. Existing completed orders were deliberately not backfilled to avoid changing unknown seed counts. Guest sessions are tab-scoped; per-item seven-day expiry and 99-unit cap apply. New tests are written but not yet executed. The earlier Windows PASS evidence does not cover this revision.
+Guest cart with transactional merge, completion-only sold counter, and administrator cash confirmation have been implemented after the passing Windows baseline. Failed simulated online payments cannot advance toward fulfillment. Existing completed orders were deliberately not backfilled to avoid changing unknown seed counts. Guest sessions are tab-scoped; per-item seven-day expiry and 99-unit cap apply. The expanded tests passed in the Windows run below; the earlier baseline did not cover these changes.
+
+### Windows expanded regression evidence — user-provided terminal output, 2026-11-29
+
+The user previously confirmed source revision `3f542e2`. After rebuilding, the expanded commerce assertions passed, but Windows temporary SQLite cleanup failed with WinError 32. Commit `9f3308c9b8d098b3b2112d6323e2faa5165e249c` explicitly closes the audit-query connection and prints PASS only after cleanup. The subsequent submitted terminal output reports:
+
+| Suite | Observed result |
+|---|---|
+| CTest | 11/11 PASS, 0.22 seconds |
+| Account API HTTP smoke | PASS (registration, validation, role, login, profile, logout, admin, static pages, SQLite restart, Home navigation, shared footer) |
+| Commerce API HTTP smoke | PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation, admin orders, admin users, guest merge, sold count, cash payment) |
+| Dish Admin API HTTP smoke | PASS (auth, list, filters, add, edit, image, cart repricing, safe delete, restart, page) |
+
+Final output: `ALL CHECK SUITES PASSED`. All four suites completed without reported error, including cleanup. This evidence covers the implemented regression scope, not outstanding requirements or browser end-to-end behavior. The final log does not independently identify the Git SHA or binary build configuration; it is user-provided evidence, not a reviewer-executed run. No source or production database changes are made by recording this result.
