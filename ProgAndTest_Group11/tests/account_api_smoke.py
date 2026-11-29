@@ -84,7 +84,7 @@ def main():
             call(prefix+'me', 'PATCH', {'name':'No','phone':'0902222222'}, admin['token'], expected=403)
             call(prefix+'logout', 'POST', token=token)
             call(prefix+'me', token=token, expected=401)
-            call(prefix+'recover', 'POST', {'email':info['email']}, expected=404)
+            call(prefix+'recover', 'POST', {'email':info['email']}, expected=400)
             call(prefix+'login', expected=405)
             # Home and Menu must remain distinct on every live customer page.
             from html.parser import HTMLParser
@@ -110,7 +110,7 @@ def main():
                 home_html = res.read().decode()
                 assert 'home-api.js' in home_html and 'homeFeatured' in home_html
             for page in ('home/home', 'menu/menu', 'menu/dish_detail', 'account/login',
-                         'account/register', 'account/profile', 'cart/cart', 'checkout/checkout',
+                         'account/register', 'account/profile', 'account/forgot_password', 'cart/cart', 'checkout/checkout',
                          'checkout/order_confirmation', 'orders/history', 'orders/order_detail', 'info/store_info'):
                 url = base + customer_root + page + '.html'
                 with urlopen(url, timeout=5) as res:
@@ -137,13 +137,13 @@ def main():
             assert call(prefix+'me', token=admin['token'])['role']=='admin'
             call(prefix+'me', token=token, expected=401)
             # Server mode must serve real account pages, not demo handlers.
-            for page in ('login', 'register', 'profile'):
+            for page in ('login', 'register', 'profile', 'forgot_password'):
                 with urlopen(base + '/src/presentation/customer/account/' + page + '.html', timeout=5) as res:
                     html = res.read().decode()
                     assert 'account-api.js' in html and 'group11.js' not in html
                     assert 'Admin12345' not in html and 'Customer12345' not in html
                     if page != 'profile':
-                        assert 'method="post"' in html and ('action="/api/account/' + page + '"') in html
+                        assert 'method="post"' in html and ('action="/api/account/' + ('recover' if page=='forgot_password' else page) + '"') in html
             with urlopen(base + '/src/presentation/assets/js/account-api.js', timeout=5) as res:
                 assert b'/api/account/' in res.read()
             proc.terminate()
@@ -173,7 +173,49 @@ def main():
             call(prefix+'register', 'POST', info, expected=409)
             admin2 = call(prefix+'login', 'POST', dict(email='admin@demo.com',password=env['NUTRIBITE_ADMIN_PASSWORD'],role='admin'))
             assert admin2['user']['id'] == admin['user']['id']
-            print('Account API HTTP smoke: PASS (registration, validation, role, login, profile, logout, admin, static pages, SQLite restart, Home navigation, shared footer)')
+            # Account security: password change, code rotation, single use, session revocation.
+            user_login=dict(login,email=new_customer['email'])
+            active=call(prefix+'login','POST',user_login)['token']
+            other=call(prefix+'login','POST',user_login)['token']
+            call(prefix+'recovery-code','POST',{'current_password':'wrong'},active,403)
+            call(prefix+'recovery-code','POST',{'current_password':env['NUTRIBITE_ADMIN_PASSWORD']},admin2['token'],403)
+            code1=call(prefix+'recovery-code','POST',{'current_password':info['password']},active)['recovery_code']
+            code2=call(prefix+'recovery-code','POST',{'current_password':info['password']},active)['recovery_code']
+            assert len(code2)==64 and code1!=code2
+            reset=dict(email=new_customer['email'],recovery_code=code2,password='ChangedPass123!',confirm='ChangedPass123!')
+            call(prefix+'recover','POST',dict(reset,recovery_code=code1),expected=401)
+            call(prefix+'recover','POST',dict(reset,email='unknown@example.com'),expected=401)
+            call(prefix+'recover','POST',reset)
+            call(prefix+'recover','POST',reset,expected=401)
+            call(prefix+'me',token=active,expected=401)
+            call(prefix+'me',token=other,expected=401)
+            call(prefix+'login','POST',user_login,expected=401)
+            user_login['password']=reset['password']
+            active=call(prefix+'login','POST',user_login)['token']
+            fresh=call(prefix+'recovery-code','POST',{'current_password':user_login['password']},active)['recovery_code']
+            change=dict(current_password=user_login['password'],password='ChangedAgain123!',confirm='ChangedAgain123!')
+            call(prefix+'password','POST',change,active)
+            call(prefix+'me',token=active,expected=401)
+            call(prefix+'recover','POST',dict(reset,recovery_code=fresh),expected=401)
+            user_login['password']=change['password']
+            assert call(prefix+'login','POST',user_login)['user']['id']==added['id']
+            for _ in range(5):
+                call(prefix+'login','POST',dict(user_login,password='wrong'),expected=401)
+            call(prefix+'login','POST',dict(user_login,email=user_login['email'].upper()),expected=429)
+            # Password change survives restart; the in-memory throttle resets.
+            proc.terminate();proc.wait(timeout=5)
+            proc=subprocess.Popen([str(executable),str(Path(tmp)/'test.db'),str(port)],env=clean_env,
+                                  cwd=Path(__file__).resolve().parents[1],stdout=subprocess.DEVNULL)
+            for _ in range(100):
+                try:
+                    call('/api/health');break
+                except OSError:
+                    if proc.poll() is not None:raise RuntimeError('API process exited after restart')
+                    time.sleep(.05)
+            else:raise RuntimeError('API did not restart')
+            assert call(prefix+'login','POST',user_login)['user']['id']==added['id']
+            call(prefix+'recover','POST',dict(reset,recovery_code=fresh),expected=401)
+            print('Account API HTTP smoke: PASS (registration, validation, role, login, profile, logout, admin, static pages, SQLite restart, Home navigation, shared footer, login throttling, password change, single-use recovery)')
         finally:
             proc.terminate()
             proc.wait(timeout=5)

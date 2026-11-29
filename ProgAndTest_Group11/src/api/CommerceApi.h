@@ -182,6 +182,21 @@ class CommerceApi {
     static bool validStatus(const std::string& s) {
         return s=="NEW" || s=="CONFIRMED" || s=="IN_TRANSIT" || s=="COMPLETED" || s=="CANCELED";
     }
+    // Allocate inside the checkout write transaction. Use the restaurant's UTC+7 day.
+    std::string nextOrderId() {
+        std::string prefix;
+        {auto s=prepare("SELECT strftime('%Y%m%d','now','+7 hours')");
+         if(sqlite3_step(s.get())!=SQLITE_ROW)throw std::runtime_error("Order date unavailable");
+         prefix="ORD-"+col(s,0)+"-";}
+        int number=0;
+        {auto s=prepare("SELECT COALESCE(MAX(CAST(substr(order_id,14) AS INTEGER)),0) FROM api_orders WHERE substr(order_id,1,13)=? AND length(order_id)=17 AND substr(order_id,14) NOT GLOB '*[^0-9]*'");
+         bind(s,1,prefix);
+         if(sqlite3_step(s.get())!=SQLITE_ROW)throw std::runtime_error("Order number unavailable");
+         number=sqlite3_column_int(s.get(),0)+1;}
+        if(number>9999)throw Conflict("Daily order number limit reached; try tomorrow");
+        auto digits=std::to_string(number);
+        return prefix+std::string(4-digits.size(),'0')+digits;
+    }
     static bool validOrderId(const std::string& id) {
         return id.size()>4 && id.size()<=64 && id.compare(0,4,"ORD-")==0 &&
             id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-")==std::string::npos;
@@ -454,7 +469,7 @@ public:
                         if(!expected->is_int64() || expected->as_int64()!=order.at("total_amount").as_int64())
                             throw Conflict("Order total changed; calculate again before placing order");
                     }
-                    auto id="ORD-"+randomHex(16); order["order_id"]=id;
+                    auto id=nextOrderId(); order["order_id"]=id;
                     order["transaction_id"]=nullptr;
                     if(order.at("payment_status").as_string()=="PAID") order["transaction_id"]="SIM-"+randomHex(16);
                     { auto s=prepare("INSERT INTO api_orders(order_id,user_id,payload) VALUES(?,?,?)");

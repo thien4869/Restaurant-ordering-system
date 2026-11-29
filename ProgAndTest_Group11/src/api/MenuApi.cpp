@@ -120,7 +120,7 @@ static Response web(const Request& req) {
     const std::string assets="/src/presentation/assets/";
     std::string type;
     const std::string account="/src/presentation/customer/account/";
-    const bool accountHtml=path==account+"login.html" || path==account+"register.html" || path==account+"profile.html";
+    const bool accountHtml=path==account+"login.html" || path==account+"register.html" || path==account+"profile.html" || path==account+"forgot_password.html";
     const bool commerceHtml=path=="/src/presentation/customer/cart/cart.html" ||
         path=="/src/presentation/customer/checkout/checkout.html" ||
         path=="/src/presentation/customer/checkout/order_confirmation.html" ||
@@ -162,7 +162,7 @@ static Response web(const Request& req) {
             const std::string formMarker="<form class=\"web-form\" id=\"accountForm\">";
             auto form=res.body().find(formMarker);
             if(form==std::string::npos) throw std::runtime_error("Missing account form");
-            const std::string endpoint=path==account+"login.html"?"login":"register";
+            const std::string endpoint=path==account+"login.html"?"login":path==account+"forgot_password.html"?"recover":"register";
             res.body().replace(form,formMarker.size(),"<form class=\"web-form\" id=\"accountForm\" method=\"post\" action=\"/api/account/"+endpoint+"\">");
         }
         if(commerceHtml && path.find("/checkout/checkout.html")!=std::string::npos) {

@@ -108,6 +108,8 @@ def main():
             assert call("cart",token=a)["total_quantity"]==3
             o=call("checkout","POST",dict(info,total_amount=1,expected_total=q["total_amount"]),a,201)
             assert o["total_amount"]==252600 and o["payment_status"]=="UNPAID"
+            import re
+            assert re.fullmatch(r"ORD-\d{8}-\d{4}",o["order_id"]) and o["order_id"].endswith("-0001")
             assert call("cart",token=a)["total_quantity"]==0
             call("checkout","POST",info,a,409)
             call("orders/"+o["order_id"],token=b,expected=404)
@@ -119,6 +121,9 @@ def main():
             call("cart/items","POST",{"code":"MN06","quantity":1},a)
             failed=call("checkout","POST",dict(info,delivery="PICKUP",payment="ONLINE",simulation="failed"),a,201)
             assert failed["payment_status"]=="FAILED" and failed["transaction_id"] is None
+            assert len({o["order_id"],online["order_id"],failed["order_id"]})==3
+            if failed["order_id"][:13]==o["order_id"][:13]:
+                assert online["order_id"].endswith("-0002") and failed["order_id"].endswith("-0003")
             proc.terminate(); proc.wait(timeout=5)
             proc=start(); ready(proc); a=login("a@example.com")
             assert call("orders/"+o["order_id"],token=a)["total_amount"]==252600
@@ -170,6 +175,8 @@ def main():
             call("cart/items","POST",{"code":"MN06","quantity":2},b)
             cash=call("checkout","POST",dict(info,delivery="PICKUP"),b,201)
             cash_path="admin/orders/"+cash["order_id"]
+            assert re.fullmatch(r"ORD-\d{8}-\d{4}",cash["order_id"])
+            if cash["order_id"][:13]==o["order_id"][:13]:assert cash["order_id"].endswith("-0004")
             call(cash_path+"/payment","POST",token=b,expected=403)
             call(cash_path+"/payment","POST",expected=401)
             call(cash_path+"/payment","POST",token=admin,expected=409)
@@ -257,7 +264,7 @@ def main():
                 assert "admin-users-api.js" in html and "group11.js" not in html
         finally:
             proc.terminate(); proc.wait(timeout=5)
-    print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation, admin orders, admin users, guest merge, sold count, cash payment)")
+    print("Commerce API HTTP smoke: PASS (auth, isolation, cart, price, shipping, checkout, simulated payment, restart, pages, order history, cancellation, admin orders, admin users, guest merge, sold count, cash payment, sequential order IDs)")
 
 if __name__=="__main__":
     main()

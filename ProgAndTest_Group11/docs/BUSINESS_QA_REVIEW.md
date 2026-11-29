@@ -58,3 +58,7 @@ The user previously confirmed source revision `3f542e2`. After rebuilding, the e
 | Dish Admin API HTTP smoke | PASS (auth, list, filters, add, edit, image, cart repricing, safe delete, restart, page) |
 
 Final output: `ALL CHECK SUITES PASSED`. All four suites completed without reported error, including cleanup. This evidence covers the implemented regression scope, not outstanding requirements or browser end-to-end behavior. The final log does not independently identify the Git SHA or binary build configuration; it is user-provided evidence, not a reviewer-executed run. No source or production database changes are made by recording this result.
+
+### Account security and order numbering revision (pending regression)
+
+New order IDs follow the specified format with UTC+7 date, atomic sequential allocation and backward-compatible old IDs. Five-failure cooldown is local/in-memory. Added authenticated password change and customer single-use offline recovery code, not email reset. Existing accounts need to generate their code while still signed in; lost credentials without a code require an authorized support procedure. Real email delivery and production protection remain out of scope pending configuration. New tests written; previous Windows PASS does not cover this revision.

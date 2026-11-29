@@ -50,6 +50,30 @@ public:
             "CREATE TABLE IF NOT EXISTS api_deleted_accounts(user_id INTEGER PRIMARY KEY REFERENCES api_accounts(id),admin_id INTEGER NOT NULL REFERENCES api_accounts(id),deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
             nullptr,nullptr,nullptr));
         check(sqlite3_exec(db.get(),"CREATE TABLE IF NOT EXISTS api_profile_addresses(user_id INTEGER PRIMARY KEY REFERENCES api_accounts(id),address TEXT NOT NULL)",nullptr,nullptr,nullptr));
+        check(sqlite3_exec(db.get(),"CREATE TABLE IF NOT EXISTS api_recovery_codes(user_id INTEGER PRIMARY KEY REFERENCES api_accounts(id),code_hash TEXT NOT NULL)",nullptr,nullptr,nullptr));
+    }
+    std::string recoveryHash(int id) const {
+        auto s=prepare("SELECT code_hash FROM api_recovery_codes WHERE user_id=?");
+        check(sqlite3_bind_int(s.get(),1,id));
+        int rc=sqlite3_step(s.get());
+        if(rc==SQLITE_DONE)return {};
+        if(rc!=SQLITE_ROW)throw std::runtime_error("Recovery read failed");
+        return column(s.get(),0);
+    }
+    void setRecoveryHash(int id,const std::string& hash) const {
+        auto s=prepare("INSERT INTO api_recovery_codes(user_id,code_hash) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET code_hash=excluded.code_hash");
+        check(sqlite3_bind_int(s.get(),1,id));bind(s.get(),2,hash);write(s.get());
+    }
+    void changePassword(int id,const std::string& hash) const {
+        check(sqlite3_exec(db.get(),"BEGIN IMMEDIATE",nullptr,nullptr,nullptr));
+        try {
+            {auto s=prepare("UPDATE api_accounts SET password_hash=? WHERE id=?");
+             bind(s.get(),1,hash);check(sqlite3_bind_int(s.get(),2,id));write(s.get());}
+            {auto s=prepare("DELETE FROM api_recovery_codes WHERE user_id=?");
+             check(sqlite3_bind_int(s.get(),1,id));
+             if(sqlite3_step(s.get())!=SQLITE_DONE)throw std::runtime_error("Recovery cleanup failed");}
+            check(sqlite3_exec(db.get(),"COMMIT",nullptr,nullptr,nullptr));
+        }catch(...){sqlite3_exec(db.get(),"ROLLBACK",nullptr,nullptr,nullptr);throw;}
     }
     std::string address(int id) const {
         auto stmt=prepare("SELECT address FROM api_profile_addresses WHERE user_id=?");

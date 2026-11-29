@@ -59,6 +59,41 @@ class AccountApi {
     AccountService service{repo, hashPassword, verifyPassword};
     UserAdminService adminService{repo};
     std::map<std::string,Session> sessions;
+    struct Attempts {int failures=0;Clock::time_point expires;};
+    std::map<std::string,Attempts> attempts;
+    static std::string normalized(std::string value) {
+        for(auto& ch:value)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return value;
+    }
+    bool throttled(const std::string& key) {
+        auto now=Clock::now();
+        for(auto it=attempts.begin();it!=attempts.end();)
+            if(it->second.expires<=now)it=attempts.erase(it);else ++it;
+        auto it=attempts.find(key);
+        return it==attempts.end()?attempts.size()>=4096:it->second.failures>=5;
+    }
+    void failed(const std::string& key) {
+        auto it=attempts.find(key);
+        if(it==attempts.end())attempts.emplace(key,Attempts{1,Clock::now()+std::chrono::seconds(60)});
+        else if(++it->second.failures==5)it->second.expires=Clock::now()+std::chrono::seconds(60);
+    }
+    static Response limited(const Request& req) {
+        auto res=reply(req,http::status::too_many_requests,json::object{{"error","Too many attempts. Try again in 60 seconds."}});
+        res.set(http::field::retry_after,"60");return res;
+    }
+    static bool verifyOrDummy(const std::string& value,const std::string& hash) {
+        if(!hash.empty())return verifyPassword(value,hash);
+        // Comparable derivation cost for missing accounts/codes.
+        (void)derive(value,std::string(32,'0'));return false;
+    }
+    void revoke(const std::string& email) {
+        for(auto it=sessions.begin();it!=sessions.end();)
+            if(it->second.email==email)it=sessions.erase(it);else ++it;
+    }
+    void setPassword(User& u,const std::string& password) {
+        auto hash=hashPassword(password);store.changePassword(u.id,hash);
+        u.passwordHash=std::move(hash);revoke(u.email);
+    }
     static Response reply(const Request& req, http::status status, const json::value& data) {
         Response res{status, req.version()}; res.set(http::field::content_type,"application/json; charset=utf-8");
         res.set(http::field::cache_control,"no-store"); res.keep_alive(false); res.body()=json::serialize(data); res.prepare_payload(); return res;
@@ -247,14 +282,51 @@ public:
             if(path=="/api/account/login" && req.method()==http::verb::post) {
                 auto b=body(req); auto email=field(b,"email",100), password=field(b,"password",128), role=field(b,"role",20);
                 if(role!="customer" && role!="admin") throw std::invalid_argument("Invalid role");
+                email=normalized(email);
+                const auto attemptKey="login:"+email;
+                if(throttled(attemptKey))return limited(req);
                 const auto* candidate=repo.findByEmail(email);
-                if(candidate && store.deleted(candidate->id)) return error(http::status::unauthorized,"Incorrect email, password or role");
-                Auth auth; std::string message;
-                bool ok=role=="admin"?service.adminLogin(email,password,auth,message):service.login(email,password,auth,message);
-                if(!ok) return error(http::status::unauthorized,"Incorrect email, password or role");
+                bool eligible=candidate && !store.deleted(candidate->id) && candidate->role==role;
+                bool ok=verifyOrDummy(password,eligible?candidate->passwordHash:std::string{});
+                if(!ok){failed(attemptKey);return error(http::status::unauthorized,"Incorrect email, password or role");}
+                attempts.erase(attemptKey);
+                Auth auth;auth.login(*candidate);
                 if(sessions.size()>=512) return error(http::status::service_unavailable,"Session limit reached");
                 auto key=randomHex(32); sessions.emplace(key,Session{auth.user()->email,Clock::now()+std::chrono::hours(1)});
                 return reply(req,http::status::ok,json::object{{"token",key},{"expires_in",3600},{"user",publicUser(*auth.user())}});
+            }
+            if((path=="/api/account/password" || path=="/api/account/recovery-code") && req.method()==http::verb::post) {
+                auto* u=user(req);if(!u)return error(http::status::unauthorized,"Sign in required");
+                auto b=body(req);auto current=field(b,"current_password",128);
+                const auto attemptKey="password:"+normalized(u->email);
+                if(throttled(attemptKey))return limited(req);
+                if(!verifyPassword(current,u->passwordHash)){failed(attemptKey);return error(http::status::forbidden,"Incorrect current password");}
+                attempts.erase(attemptKey);
+                if(path=="/api/account/recovery-code") {
+                    if(u->role!="customer")return error(http::status::forbidden,"Customer account required");
+                    auto code=randomHex(32);store.setRecoveryHash(u->id,hashPassword(code));
+                    return reply(req,http::status::ok,json::object{{"recovery_code",code}});
+                }
+                auto password=field(b,"password",128),confirm=field(b,"confirm",128);
+                if(password.size()<8 || password!=confirm)throw std::invalid_argument("New password must contain at least 8 characters and match confirmation");
+                setPassword(*u,password);
+                return reply(req,http::status::ok,json::object{{"status","password_changed"}});
+            }
+            if(path=="/api/account/recover" && req.method()==http::verb::post) {
+                auto b=body(req);auto email=normalized(field(b,"email",100)),code=field(b,"recovery_code",64);
+                auto password=field(b,"password",128),confirm=field(b,"confirm",128);
+                if(code.size()!=64 || code.find_first_not_of("0123456789abcdef")!=std::string::npos)
+                    throw std::invalid_argument("Recovery code must contain 64 lowercase hexadecimal characters");
+                if(password.size()<8 || password!=confirm)throw std::invalid_argument("New password must contain at least 8 characters and match confirmation");
+                const auto attemptKey="recover:"+email;
+                if(throttled(attemptKey))return limited(req);
+                auto* u=repo.findByEmail(email);
+                bool eligible=u && u->role=="customer" && !store.deleted(u->id);
+                if(!verifyOrDummy(code,eligible?store.recoveryHash(u->id):std::string{})){
+                    failed(attemptKey);return error(http::status::unauthorized,"Invalid email or recovery code");
+                }
+                setPassword(*u,password);attempts.erase(attemptKey);attempts.erase("login:"+email);
+                return reply(req,http::status::ok,json::object{{"status","password_changed"}});
             }
             if(path=="/api/account/logout" && req.method()==http::verb::post) {
                 if(!user(req)) return error(http::status::unauthorized,"Sign in required");
@@ -279,7 +351,7 @@ public:
                 catch (...) { repo.updateUser(email,oldName,oldPhone); throw; }
                 return reply(req,http::status::ok,profileUser(*auth.user()));
             }
-            if(path=="/api/account/register" || path=="/api/account/login" || path=="/api/account/logout" || path=="/api/account/me") {
+            if(path=="/api/account/register" || path=="/api/account/login" || path=="/api/account/logout" || path=="/api/account/me" || path=="/api/account/password" || path=="/api/account/recovery-code" || path=="/api/account/recover") {
                 auto res=error(http::status::method_not_allowed,"Method not allowed"); res.set(http::field::allow,path=="/api/account/me"?"GET, PATCH":"POST"); return res;
             }
             return error(http::status::not_found,"Not found");
