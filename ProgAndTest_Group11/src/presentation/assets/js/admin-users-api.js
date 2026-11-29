@@ -20,7 +20,7 @@
     if(!res.ok)throw Error(result.error||'Request failed');
     return result;
   }
-  document.querySelectorAll('.sidebar-link[href*="/dishes/"]').forEach(a=>a.remove());
+  // Menu, Orders and Users are live.
   document.querySelector('.web-footer').textContent='NutriBite · Group 11 · Live user administration';
   const logout=document.querySelector('.sidebar-logout');logout.removeAttribute('onclick');
   logout.addEventListener('click',async()=>{

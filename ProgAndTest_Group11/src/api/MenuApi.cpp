@@ -15,6 +15,7 @@
 #include "repositories/MenuRepository.h"
 #include "services/MenuService.h"
 #include "CommerceApi.h"
+#include "DishAdminApi.h"
 
 namespace http = boost::beast::http;
 namespace json = boost::json;
@@ -123,26 +124,29 @@ static Response web(const Request& req) {
         path=="/src/presentation/customer/checkout/order_confirmation.html" ||
         path=="/src/presentation/customer/orders/history.html" ||
         path=="/src/presentation/customer/orders/order_detail.html";
+    const bool dishesHtml=path=="/src/presentation/admin/dishes/manage_dishes.html";
     const bool usersHtml=path=="/src/presentation/admin/users/manage_users.html";
     const bool adminHtml=path=="/src/presentation/admin/orders/manage_orders.html" || path=="/src/presentation/admin/orders/order_detail.html" || usersHtml;
-    bool html=path==menu || path==detail || accountHtml || commerceHtml || adminHtml;
+    bool html=path==menu || path==detail || accountHtml || commerceHtml || adminHtml || dishesHtml;
     if(html) type="text/html; charset=utf-8";
     else if(path==assets+"css/style.css" || path==assets+"css/group11.css") type="text/css; charset=utf-8";
-    else if(path==assets+"js/app.js" || path==assets+"js/account-api.js" || path==assets+"js/commerce-api.js" || path==assets+"js/admin-orders-api.js" || path==assets+"js/admin-users-api.js") type="application/javascript; charset=utf-8";
+    else if(path==assets+"js/app.js" || path==assets+"js/account-api.js" || path==assets+"js/commerce-api.js" || path==assets+"js/admin-orders-api.js" || path==assets+"js/admin-users-api.js" || path==assets+"js/admin-dishes-api.js") type="application/javascript; charset=utf-8";
     else if(path.compare(0,(assets+"img/").size(),assets+"img/")==0) {
         auto name=path.substr((assets+"img/").size());
         if(name.size()<5 || name.substr(name.size()-4)!=".jpg" || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")!=std::string::npos || name.find("..")!=std::string::npos) return fail();
         type="image/jpeg";
     } else return fail();
     auto root=std::filesystem::canonical(std::filesystem::current_path()/"src/presentation");
-    auto file=std::filesystem::weakly_canonical(std::filesystem::current_path()/path.substr(1));
+    auto file=std::filesystem::weakly_canonical(std::filesystem::current_path()/(dishesHtml?"src/presentation/admin/dishes/manage_dishes_live.html":path.substr(1)));
     auto rel=file.lexically_relative(root);
     if(rel.empty() || *rel.begin()==".." || !std::filesystem::is_regular_file(file)) return fail();
     std::ifstream in(file,std::ios::binary); if(!in) return fail();
     std::ostringstream content; content<<in.rdbuf();
     Response res{http::status::ok,req.version()}; res.set(http::field::content_type,type); res.set(http::field::cache_control,"no-store");
     res.set("X-Content-Type-Options","nosniff"); res.keep_alive(false); res.body()=content.str();
-    if(accountHtml || commerceHtml || adminHtml) {
+    if(dishesHtml) {
+        res.set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    } else if(accountHtml || commerceHtml || adminHtml) {
         // In server mode never load the localStorage demo account handlers.
         auto start=res.body().find("<script src=\"../../assets/js/app.js\">");
         auto last=res.body().find("<script src=\"../../assets/js/group11.js\">");
@@ -204,17 +208,21 @@ int main(int argc,char** argv) {
         const char* adminPassword=std::getenv("NUTRIBITE_ADMIN_PASSWORD");
         nb::AccountApi accounts(databasePath,adminPassword?adminPassword:"");
         nb::CommerceApi commerce(databasePath,service,accounts);
+        nb::DishAdminApi dishes(databasePath,accounts);
         int port=argc>2?positive(argv[2]):8080; if(port>65535) throw std::invalid_argument("Invalid port");
         boost::asio::io_context io; tcp::acceptor acceptor(io,{boost::asio::ip::make_address("127.0.0.1"),static_cast<unsigned short>(port)});
         std::cout << "Menu API listening on http://127.0.0.1:" << port << std::endl;
         for(;;) {
             tcp::socket socket(io); acceptor.accept(socket); boost::beast::flat_buffer buffer;
-            http::request_parser<http::string_body> parser; parser.body_limit(4096); parser.header_limit(8192);
+            http::request_parser<http::string_body> parser; parser.body_limit(3*1024*1024); parser.header_limit(8192);
             boost::system::error_code ec; http::read(socket,buffer,parser,ec);
             if(!ec) {
                 auto& req=parser.get();
                 try {
-                    auto res=(req.target().starts_with("/api/account/") || req.target()=="/api/admin/users" || req.target().starts_with("/api/admin/users?") || req.target().starts_with("/api/admin/users/"))?accounts.handle(req):
+                    const bool dishRoute=req.target()=="/api/admin/dishes" || req.target().starts_with("/api/admin/dishes?") || req.target().starts_with("/api/admin/dishes/");
+                    auto res=(!dishRoute && req.body().size()>4096)?reply(req,http::status::payload_too_large,json::object{{"error","Request body too large"}}):
+                        dishRoute?dishes.handle(req):req.target().starts_with("/api/dish-images/")?dishes.image(req):
+                        (req.target().starts_with("/api/account/") || req.target()=="/api/admin/users" || req.target().starts_with("/api/admin/users?") || req.target().starts_with("/api/admin/users/"))?accounts.handle(req):
                         (req.target()=="/api/cart" || req.target().starts_with("/api/cart/") || req.target()=="/api/checkout" || req.target().starts_with("/api/checkout/") || req.target()=="/api/orders" || req.target().starts_with("/api/orders?") || req.target().starts_with("/api/orders/") || req.target()=="/api/admin/orders" || req.target().starts_with("/api/admin/orders?") || req.target().starts_with("/api/admin/orders/"))?commerce.handle(req):
                         req.target().starts_with("/api/")?route(service,req):web(req);
                     http::write(socket,res,ec);

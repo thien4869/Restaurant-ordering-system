@@ -111,7 +111,8 @@
       return response.json();
     }
     function apiImage(dish, preferDetail = false) {
-      const safe = /^MN0[1-6]$/.test(dish.code) ? dish.code + '.jpg' : '';
+      if (/^live_[0-9a-f]{32}\.(jpg|png)$/.test(dish.image || '')) return '/api/dish-images/' + dish.image;
+      const safe = /^MN0[1-6]$/.test(dish.code) && dish.image ? dish.code + '.jpg' : '';
       return resolveDishImage({...dish, image: safe}, IMG_BASE, preferDetail);
     }
     let liveCategories = [];
