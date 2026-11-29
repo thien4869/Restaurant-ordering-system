@@ -35,26 +35,29 @@
       categories=result.categories;options();
       if(n>1&&!result.items.length&&result.total_pages<n){await load(Math.max(1,result.total_pages),preserve);return;}
       page=n;
-      const card=node('div');card.append(msg,node('p',result.total_items+' dishes'));
-      const table=node('table',undefined,'data-table'),head=node('thead'),hr=node('tr');
+      const card=node('div');card.append(msg,node('p',result.total_items+' dishes','live-table-count'));
+      const table=node('table',undefined,'data-table dishes-table'),head=node('thead'),hr=node('tr');
       ['Dish ID','Dish name','Category','Price','Discount','Final price','Views / Ordered','Status','Actions'].forEach(t=>hr.append(node('th',t)));
       head.append(hr);table.append(head);const body=node('tbody');
       for(const d of result.items){
         const tr=node('tr');tr.append(node('td',d.code));const name=node('td'),url=imageUrl(d);
         if(url){const img=node('img');img.src=url;img.alt='';img.style.width='48px';img.style.height='40px';img.style.objectFit='cover';name.append(img);}
         name.append(document.createTextNode(' '+d.name));tr.append(name);
-        [d.category_name,money(d.price),d.discount+'%',money(d.final_price),d.views+' / '+d.sold,d.status].forEach(v=>tr.append(node('td',v)));
-        const td=node('td');td.append(button('Edit',async()=>{if(busy)return;busy=true;try{open(await api('admin/dishes/'+encodeURIComponent(d.code)));}catch(e){notify(e.message);}finally{busy=false;}}),
+        [d.category_name,money(d.price),d.discount+'%',money(d.final_price),d.views+' / '+d.sold].forEach(v=>tr.append(node('td',v)));
+        const state=node('td');state.append(node('span',d.status,'web-status '+d.status.toLowerCase()));tr.append(state);
+        const td=node('td'),actions=node('div',undefined,'live-row-actions');td.append(actions);actions.append(button('Edit',async()=>{if(busy)return;busy=true;try{open(await api('admin/dishes/'+encodeURIComponent(d.code)));}catch(e){notify(e.message);}finally{busy=false;}}),
           button('Delete',async()=>{if(busy||!confirm('Delete '+d.code+'? Referenced dishes will be discontinued instead.'))return;
             busy=true;try{const result=await api('admin/dishes/'+encodeURIComponent(d.code),'DELETE');notify(result.action==='deleted'?'Dish deleted.':'Dish discontinued to preserve references.',true);await load(page,true);}
-            catch(e){notify(e.message);}finally{busy=false;}}));
+            catch(e){notify(e.message);}finally{busy=false;}}));actions.lastElementChild.classList.add('live-delete');
         tr.append(td);body.append(tr);
       }
-      table.append(body);const wrap=node('div',undefined,'table-wrap');wrap.style.overflowX='auto';wrap.append(table);card.append(wrap);
+      table.append(body);const wrap=node('div',undefined,'live-table-wrap');wrap.append(table);card.append(wrap);
       if(!result.items.length)card.append(node('p','No matching dishes.'));
-      if(page>1)card.append(button('Previous',()=>load(page-1)));
-      if(result.total_pages>1)card.append(node('p','Page '+page+' / '+result.total_pages));
-      if(page<result.total_pages)card.append(button('Next',()=>load(page+1)));
+      const pager=node('nav',undefined,'live-pagination');
+      if(page>1)pager.append(button('Previous',()=>load(page-1)));
+      if(result.total_pages>1)pager.append(node('span','Page '+page+' / '+result.total_pages));
+      if(page<result.total_pages)pager.append(button('Next',()=>load(page+1)));
+      card.append(pager);
       mount.replaceChildren(card);$('addDish').disabled=false;
     }catch(e){if(seq===serial){mount.replaceChildren(msg);notify(e.message);}}
   }

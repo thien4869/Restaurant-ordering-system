@@ -44,31 +44,34 @@
       if(seq!==serial)return;
       if(n>1&&!data.items.length&&data.total_pages<n){await load(Math.max(1,data.total_pages),preserveMessage);return;}
       page=n;
-      const card=node('div');card.append(message,node('p',data.total_items+' active accounts'));
-      const table=node('table',undefined,'admin-table'),head=node('thead'),hr=node('tr');
+      const card=node('div');card.append(message,node('p',data.total_items+' active accounts','live-table-count'));
+      const table=node('table',undefined,'admin-table users-table'),head=node('thead'),hr=node('tr');
       ['ID','Full name','Email','Phone','Role','Actions'].forEach(t=>hr.append(node('th',t)));
       head.append(hr);table.append(head);
       const body=node('tbody');
       for(const u of data.items){
         const tr=node('tr');
-        [u.id,u.name,u.email,u.phone,u.role].forEach(v=>tr.append(node('td',String(v))));
-        const td=node('td');
+        [u.id,u.name,u.email,u.phone].forEach(v=>tr.append(node('td',String(v))));
+        const role=node('td');role.append(node('span',u.role,'web-status '+u.role));tr.append(role);
+        const td=node('td'),actions=node('div',undefined,'live-row-actions');td.append(actions);
         if(u.role==='customer'){
-          td.append(button('Edit',()=>edit(u)),button('Delete',async()=>{
+          actions.append(button('Edit',()=>edit(u)),button('Delete',async()=>{
             if(busy||!confirm('Disable account '+u.email+'? Login will be blocked; order history is retained.'))return;
             busy=true;
             try{await api('admin/users/'+u.id,'DELETE');notify('Account deleted.',true);await load(page,true);}
             catch(e){notify(e.message);}
             finally{busy=false;}
-          }));
-        }else td.append(node('span','Protected'));
+          }));actions.lastElementChild.classList.add('live-delete');
+        }else actions.append(node('span','Protected','web-status'));
         tr.append(td);body.append(tr);
       }
-      table.append(body);const wrap=node('div');wrap.style.overflowX='auto';wrap.append(table);card.append(wrap);
+      table.append(body);const wrap=node('div',undefined,'live-table-wrap');wrap.append(table);card.append(wrap);
       if(!data.items.length)card.append(node('p','No users found.'));
-      if(page>1)card.append(button('Previous',()=>load(page-1)));
-      if(data.total_pages>1)card.append(node('p','Page '+page+' / '+data.total_pages));
-      if(page<data.total_pages)card.append(button('Next',()=>load(page+1)));
+      const pager=node('nav',undefined,'live-pagination');
+      if(page>1)pager.append(button('Previous',()=>load(page-1)));
+      if(data.total_pages>1)pager.append(node('span','Page '+page+' / '+data.total_pages));
+      if(page<data.total_pages)pager.append(button('Next',()=>load(page+1)));
+      card.append(pager);
       mount.replaceChildren(card);
     }catch(e){if(seq===serial){mount.replaceChildren(message);notify(e.message);}}
   }

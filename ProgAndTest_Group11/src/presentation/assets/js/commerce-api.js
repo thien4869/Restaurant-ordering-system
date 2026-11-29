@@ -52,9 +52,9 @@
     message.textContent='';
     let busy=false;
     for(const i of c.items) {
-      const row=node('section',undefined,'web-card');
-      row.append(node('h3',i.name),node('p',money(i.final_price)+' × '+i.quantity+' = '+money(i.line_total)));
-      if(!i.available) row.append(node('p','Unavailable — remove before checkout'));
+      const row=node('section',undefined,'live-cart-row'),info=node('div');
+      info.append(node('h3',i.name),node('p',money(i.final_price)+' × '+i.quantity+' = '+money(i.line_total)));
+      if(!i.available) info.append(node('p','Unavailable — remove before checkout','web-warning'));row.append(info);
       const mutate=async (method,qty)=>{
         if(busy) return; busy=true;
         card.querySelectorAll('button').forEach(b=>b.disabled=true);
@@ -63,7 +63,7 @@
         } catch(e) { error(e); card.querySelectorAll('button').forEach(b=>b.disabled=false); }
         finally {busy=false;}
       };
-      row.append(button('−',()=>mutate('PATCH',i.quantity-1)),button('+',()=>mutate('PATCH',i.quantity+1)),button('Remove',()=>mutate('DELETE')));
+      const actions=node('div',undefined,'web-actions');actions.append(button('−',()=>mutate('PATCH',i.quantity-1)),button('+',()=>mutate('PATCH',i.quantity+1)),button('Remove',()=>mutate('DELETE')));actions.lastElementChild.classList.add('live-delete');row.append(actions);
       card.append(row);
     }
     if(!c.items.length) card.append(node('p','Your cart is empty.'));
@@ -169,13 +169,14 @@
         if(requestId!==serial) return;
         const card=node('section',undefined,'web-card');
         card.append(node('h2',result.total_items+' orders'));
+        const list=node('div',undefined,'live-order-list');
         for(const o of result.items) {
-          const row=node('section',undefined,'web-card');
-          row.append(node('h3',o.order_id),node('p',dateLabel(o.created_at)),node('p','Status: '+o.status),
-            node('p','Payment: '+o.payment_status+(o.payment_simulated?' (simulation)':'')),
-            node('p','Total: '+money(o.total_amount)),link('View details',detailLink(o.order_id)));
-          card.append(row);
+          const row=node('section',undefined,'live-order-row'),info=node('div'),side=node('div',undefined,'live-order-side');
+          info.append(node('h3',o.order_id),node('p',dateLabel(o.created_at)),node('span',o.status,'web-status '+o.status.toLowerCase()),
+            node('p','Payment: '+o.payment_status+(o.payment_simulated?' (simulation)':'')));
+          side.append(node('strong',money(o.total_amount)),link('View details',detailLink(o.order_id)));row.append(info,side);list.append(row);
         }
+        card.append(list);
         if(!result.items.length) card.append(node('p','No orders found.'));
         if(result.page>1) card.append(button('Previous',()=>load(result.page-1)));
         if(result.total_pages>1) card.append(node('p','Page '+result.page+' / '+result.total_pages));
@@ -192,7 +193,7 @@
     if(!id) throw Error('Order code required');
     const path='orders/'+encodeURIComponent(id);
     async function render(o) {
-      const card=node('section',undefined,'web-card');
+      const card=node('section',undefined,'web-card live-detail');
       card.append(node('h1','Order details'),node('h2',o.order_id),node('p','Placed: '+dateLabel(o.created_at)),
         node('p','Status: '+o.status),node('p','Payment: '+o.payment_method+' / '+o.payment_status+(o.payment_simulated?' (simulation only)':'')),
         node('p','Recipient: '+o.recipient_name),node('p','Phone: '+o.phone),node('p','Delivery: '+o.full_address));

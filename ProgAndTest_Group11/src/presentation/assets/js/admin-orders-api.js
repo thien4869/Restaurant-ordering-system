@@ -45,23 +45,27 @@
       try{
         const data=await api('admin/orders?status='+filter.value+'&q='+encodeURIComponent(search.value.trim())+'&page='+n);
         if(seq!==serial)return;
-        const card=node('div');card.append(node('p',data.total_items+' orders'));
-        const table=node('table',undefined,'admin-table');
+        const card=node('div');card.append(node('p',data.total_items+' orders','live-table-count'));
+        const table=node('table',undefined,'admin-table orders-table');
         const head=node('thead'),hr=node('tr');
         ['Order number','Customer email','Date','Status','Payment','Total','Action'].forEach(s=>hr.append(node('th',s)));
         head.append(hr);table.append(head);
         const body=node('tbody');
         for(const o of data.items){
           const tr=node('tr');
-          [o.order_id,o.customer_email,date(o.created_at),o.status,o.payment_method+' / '+o.payment_status+(o.payment_simulated?' (simulated)':''),money(o.total_amount)].forEach(v=>tr.append(node('td',v)));
+          [o.order_id,o.customer_email,date(o.created_at)].forEach(v=>tr.append(node('td',v)));
+          const state=node('td');state.append(node('span',o.status,'web-status '+o.status.toLowerCase()));tr.append(state);
+          const payment=node('td');payment.append(node('div',o.payment_method),node('span',o.payment_status+(o.payment_simulated?' (simulated)':''),'web-status '+o.payment_status.toLowerCase()));tr.append(payment,node('td',money(o.total_amount)));
           const td=node('td');td.append(link('View details','order_detail.html?code='+encodeURIComponent(o.order_id)));tr.append(td);body.append(tr);
         }
         table.append(body);
-        const wrap=node('div');wrap.style.overflowX='auto';wrap.append(table);card.append(wrap);
+        const wrap=node('div',undefined,'live-table-wrap');wrap.append(table);card.append(wrap);
         if(!data.items.length)card.append(node('p','No orders found.'));
-        if(n>1)card.append(button('Previous',()=>load(n-1)));
-        if(data.total_pages>1)card.append(node('p','Page '+n+' / '+data.total_pages));
-        if(n<data.total_pages)card.append(button('Next',()=>load(n+1)));
+        const pager=node('nav',undefined,'live-pagination');
+        if(n>1)pager.append(button('Previous',()=>load(n-1)));
+        if(data.total_pages>1)pager.append(node('span','Page '+n+' / '+data.total_pages));
+        if(n<data.total_pages)pager.append(button('Next',()=>load(n+1)));
+        card.append(pager);
         mount.replaceChildren(card);
       }catch(e){if(seq===serial){mount.replaceChildren(message);error(e);}}
     }
@@ -72,7 +76,7 @@
     const id=new URLSearchParams(location.search).get('code');if(!id)throw Error('Order code required');
     const path='admin/orders/'+encodeURIComponent(id);
     function render(o){
-      const card=node('section',undefined,'web-card');
+      const card=node('section',undefined,'web-card live-detail');
       card.append(node('h1','Order details'),node('h2',o.order_id),node('p','Customer: '+o.customer_email),
         node('p','Placed: '+date(o.created_at)),node('p','Status: '+o.status),
         node('p','Payment: '+o.payment_method+' / '+o.payment_status+(o.payment_simulated?' (simulation only)':'')),
@@ -80,7 +84,7 @@
       if(o.note)card.append(node('p','Note: '+o.note));
       if(o.updated_at)card.append(node('p','Updated: '+date(o.updated_at)));
       if(o.canceled_at)card.append(node('p','Canceled: '+date(o.canceled_at)));
-      for(const i of o.items)card.append(node('p',i.name+' × '+i.quantity+' — '+money(i.line_total)));
+      const items=node('div',undefined,'live-item-list');items.append(node('h3','Ordered dishes'));for(const i of o.items)items.append(node('p',i.name+' × '+i.quantity+' — '+money(i.line_total)));card.append(items);
       card.append(node('p','Subtotal: '+money(o.subtotal)),node('p','Shipping: '+money(o.shipping_fee)),node('h2','Total: '+money(o.total_amount)),message);
       message.textContent='';
       const next=transitions[o.status]||[];
