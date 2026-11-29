@@ -67,9 +67,20 @@ def main():
             assert call(prefix+'me', token=token)['email']==info['email']
             assert call(prefix+'me', 'PATCH', {'name':'New Name','phone':'0902222222','role':'admin'}, token)['role']=='customer'
             assert call(prefix+'me', token=token)['name']=='New Name'
+            assert call(prefix+'me', 'PATCH', {'name':'New Name','phone':'0902222222','address':'Test delivery address'}, token)['address']=='Test delivery address'
+            call(prefix+'me', 'PATCH', {'name':'Rejected','phone':'0902222222','address':123}, token, expected=400)
+            assert call(prefix+'me', token=token)['name']=='New Name'
             call(prefix+'me', token='0'*64, expected=401)
             admin = call(prefix+'login', 'POST', dict(email='admin@demo.com',password=env['NUTRIBITE_ADMIN_PASSWORD'],role='admin'))
             assert admin['user']['role']=='admin'
+            new_customer=dict(info,email='created-by-admin@example.com',role='customer')
+            call('/api/admin/users','POST',new_customer,expected=401)
+            call('/api/admin/users','POST',new_customer,token,expected=403)
+            call('/api/admin/users','POST',dict(new_customer,role='admin'),admin['token'],expected=400)
+            added=call('/api/admin/users','POST',new_customer,admin['token'],expected=201)
+            assert added['role']=='customer' and 'passwordHash' not in added
+            call('/api/admin/users','POST',new_customer,admin['token'],expected=409)
+            call(prefix+'login','POST',dict(login,email=new_customer['email']))
             call(prefix+'me', 'PATCH', {'name':'No','phone':'0902222222'}, admin['token'], expected=403)
             call(prefix+'logout', 'POST', token=token)
             call(prefix+'me', token=token, expected=401)
@@ -157,6 +168,8 @@ def main():
             assert persisted['user']['id'] == created['id']
             assert persisted['user']['name'] == 'New Name'
             assert persisted['user']['phone'] == '0902222222'
+            assert call(prefix+'me',token=persisted['token'])['address']=='Test delivery address'
+            assert call(prefix+'login','POST',dict(login,email=new_customer['email']))['user']['id']==added['id']
             call(prefix+'register', 'POST', info, expected=409)
             admin2 = call(prefix+'login', 'POST', dict(email='admin@demo.com',password=env['NUTRIBITE_ADMIN_PASSWORD'],role='admin'))
             assert admin2['user']['id'] == admin['user']['id']

@@ -35,7 +35,13 @@
   search.maxLength=100;
   let page=1,selected=null,serial=0,busy=false;
   const controls=document.querySelector('.table-controls');
-  controls.append(button('Search',()=>load(1)));
+  controls.append(button('Search',()=>load(1)),button('Add customer',()=>edit(null)));
+  const passwordFields=[];
+  for(const [name,label] of [['password','Initial password'],['confirm','Confirm password']]){
+    const wrap=node('label',label,'web-field'),input=node('input',undefined,'form-control');
+    input.name=name;input.type='password';input.autocomplete='new-password';input.minLength=8;input.maxLength=128;
+    wrap.append(input);form.insertBefore(wrap,output);passwordFields.push({wrap,input});
+  }
   async function load(n,preserveMessage=false){
     const seq=++serial;
     if(!preserveMessage)notify('');
@@ -77,18 +83,29 @@
   }
   function edit(u){
     if(busy)return;
-    selected=u.id;form.elements.email.value=u.email;form.elements.name.value=u.name;form.elements.phone.value=u.phone;
+    form.reset();selected=u?u.id:null;
+    form.querySelector('h2').textContent=u?'Edit user':'Add customer';
+    form.elements.email.readOnly=!!u;form.elements.email.required=true;form.elements.email.maxLength=100;
+    form.elements.email.value=u?u.email:'';form.elements.name.value=u?u.name:'';form.elements.phone.value=u?u.phone:'';
+    for(const {wrap,input} of passwordFields){wrap.hidden=!!u;input.disabled=!!u;input.required=!u;}
     output.textContent='';dialog.showModal();
   }
   form.addEventListener('submit',async e=>{
-    e.preventDefault();if(busy||selected===null)return;
+    e.preventDefault();if(busy)return;
     busy=true;const save=form.querySelector('button[type=submit]');save.disabled=true;close.disabled=true;
     try{
-      await api('admin/users/'+selected,'PATCH',{name:form.elements.name.value,phone:form.elements.phone.value});
-      dialog.close();notify('User updated.',true);await load(page,true);
+      const payload={name:form.elements.name.value,phone:form.elements.phone.value};
+      if(selected===null){
+        await api('admin/users','POST',{...payload,email:form.elements.email.value,password:form.elements.password.value,confirm:form.elements.confirm.value});
+        dialog.close();form.reset();search.value='';notify('Customer created.',true);await load(1,true);
+      }else{
+        await api('admin/users/'+selected,'PATCH',payload);
+        dialog.close();notify('User updated.',true);await load(page,true);
+      }
     }catch(e){output.textContent=e.message;output.style.color='#b91c1c';}
     finally{busy=false;save.disabled=false;close.disabled=false;}
   });
+  dialog.addEventListener('close',()=>{for(const {input} of passwordFields)input.value='';});
   search.addEventListener('keydown',e=>{if(e.key==='Enter')load(1);});
   async function start(){
     const u=await api('account/me');

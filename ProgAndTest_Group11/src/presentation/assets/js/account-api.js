@@ -73,15 +73,16 @@
     try {
       const u = await request('me', 'GET', undefined, true);
       // Static template only; all server-provided data is assigned as text/value.
-      mount.innerHTML = '<section class="web-card auth-card"><h2 id="profileRole"></h2><p id="profileEmail"></p><form class="web-form" id="liveProfile"><label class="web-field">Full name<input class="form-control" name="name" required maxlength="100"></label><label class="web-field">Phone<input class="form-control" name="phone" required type="tel" pattern="0[0-9]{8,10}"></label><div class="web-message" id="profileMessage" role="alert"></div><button class="btn-orange-lg" type="submit">Save changes</button></form><p id="adminNote"></p><button class="btn-soft" type="button" id="logout">Sign out</button></section>';
+      mount.innerHTML = '<section class="web-card auth-card"><h2 id="profileRole"></h2><p id="profileEmail"></p><form class="web-form" id="liveProfile"><label class="web-field">Full name<input class="form-control" name="name" required maxlength="100"></label><label class="web-field">Phone<input class="form-control" name="phone" required type="tel" pattern="0[0-9]{8,10}"></label><label class="web-field">Delivery address<textarea class="form-control" name="address" maxlength="250" rows="3"></textarea></label><div class="web-message" id="profileMessage" role="alert"></div><button class="btn-orange-lg" type="submit">Save changes</button></form><p id="adminNote"></p><button class="btn-soft" type="button" id="logout">Sign out</button></section>';
       mount.querySelector('#profileRole').textContent = u.role === 'admin' ? 'Administrator' : 'Customer';
       mount.querySelector('#profileEmail').textContent = u.email;
       const f = mount.querySelector('#liveProfile');
       const output = mount.querySelector('#profileMessage');
       f.elements.name.value = u.name;
       f.elements.phone.value = u.phone;
+      f.elements.address.value = u.address || "";
       if (u.role === 'admin') {
-        f.querySelectorAll('input,button').forEach(el => el.disabled = true);
+        f.querySelectorAll('input,textarea,button').forEach(el => el.disabled = true);
         const note=mount.querySelector('#adminNote');
         const manage=document.createElement('a'); manage.href='../../admin/orders/manage_orders.html'; manage.textContent='Manage orders'; note.append(manage);
       } else {
@@ -90,6 +91,7 @@
             const updated = await request('me', 'PATCH', data, true);
             f.elements.name.value = updated.name;
             f.elements.phone.value = updated.phone;
+            f.elements.address.value = updated.address || "";
             message(output, 'Profile saved.', true);
           } catch (error) {
             if (error.status === 401) { clear(); go('login'); return; }

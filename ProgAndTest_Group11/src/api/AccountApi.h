@@ -161,6 +161,27 @@ class AccountApi {
         for(size_t i=start;i<total && i-start<limit;++i) items.push_back(publicUser(users[i]));
         return {{"items",std::move(items)},{"page",page},{"page_size",limit},{"total_items",total},{"total_pages",(total+limit-1)/limit}};
     }
+    json::object profileUser(const User& u) {
+        auto result=publicUser(u);result["address"]=store.address(u.id);return result;
+    }
+    Response registerCustomer(const Request& req,bool byAdmin) {
+        auto error=[&](http::status code,const std::string& message){return reply(req,code,json::object{{"error",message}});};
+        if(byAdmin) {
+            auto b=body(req);
+            if(auto* role=b.if_contains("role");role && (!role->is_string()||role->as_string()!="customer"))
+                throw std::invalid_argument("Only customer accounts may be created");
+        }
+        auto b=body(req); auto name=field(b,"name",100), phone=field(b,"phone",20), email=field(b,"email",100);
+        auto password=field(b,"password",128), confirm=field(b,"confirm",128); validateProfile(name,phone);
+        if(email.find_first_of(" \t\r\n")!=std::string::npos || email.find('@')!=email.rfind('@')) throw std::invalid_argument("Invalid email");
+        std::transform(email.begin(),email.end(),email.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
+        if(email=="admin@demo.com" || repo.emailExists(email)) return error(http::status::conflict,"Email already registered or reserved");
+        std::string message;
+        if(!service.registerUser(name,email,password,confirm,phone,message)) return error(http::status::bad_request,message);
+        try { store.insert(*repo.findByEmail(email)); }
+        catch (...) { repo.deleteUser(email); throw; }
+        return reply(req,http::status::created,publicUser(*repo.findByEmail(email)));
+    }
     Response manageUsers(const Request& req,const std::string& path) {
         auto error=[&](http::status code,const std::string& message){return reply(req,code,json::object{{"error",message}});};
         const auto* actor=user(req);
@@ -168,7 +189,8 @@ class AccountApi {
         if(actor->role!="admin") return error(http::status::forbidden,"Administrator account required");
         Auth auth;auth.login(*actor);
         if(path=="/api/admin/users" || path.compare(0,17,"/api/admin/users?")==0) {
-            if(req.method()!=http::verb::get)return error(http::status::method_not_allowed,"GET required");
+            if(path=="/api/admin/users" && req.method()==http::verb::post)return registerCustomer(req,true);
+            if(req.method()!=http::verb::get)return error(http::status::method_not_allowed,"GET or POST required");
             return reply(req,http::status::ok,usersPage(auth,path));
         }
         const std::string prefix="/api/admin/users/";
@@ -220,16 +242,7 @@ public:
             if(path=="/api/admin/users" || path.compare(0,17,"/api/admin/users?")==0 || path.compare(0,17,"/api/admin/users/")==0)
                 return manageUsers(req,path);
             if(path=="/api/account/register" && req.method()==http::verb::post) {
-                auto b=body(req); auto name=field(b,"name",100), phone=field(b,"phone",20), email=field(b,"email",100);
-                auto password=field(b,"password",128), confirm=field(b,"confirm",128); validateProfile(name,phone);
-                if(email.find_first_of(" \t\r\n")!=std::string::npos || email.find('@')!=email.rfind('@')) throw std::invalid_argument("Invalid email");
-                std::transform(email.begin(),email.end(),email.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
-                if(email=="admin@demo.com" || repo.emailExists(email)) return error(http::status::conflict,"Email already registered or reserved");
-                std::string message;
-                if(!service.registerUser(name,email,password,confirm,phone,message)) return error(http::status::bad_request,message);
-                try { store.insert(*repo.findByEmail(email)); }
-                catch (...) { repo.deleteUser(email); throw; }
-                return reply(req,http::status::created,publicUser(*repo.findByEmail(email)));
+                return registerCustomer(req,false);
             }
             if(path=="/api/account/login" && req.method()==http::verb::post) {
                 auto b=body(req); auto email=field(b,"email",100), password=field(b,"password",128), role=field(b,"role",20);
@@ -249,15 +262,22 @@ public:
             }
             if(path=="/api/account/me" && (req.method()==http::verb::get || req.method()==http::verb::patch)) {
                 auto* u=user(req); if(!u) return error(http::status::unauthorized,"Sign in required");
-                if(req.method()==http::verb::get) return reply(req,http::status::ok,publicUser(*u));
+                if(req.method()==http::verb::get) return reply(req,http::status::ok,profileUser(*u));
                 if(u->role!="customer") return error(http::status::forbidden,"Customer account required");
                 auto b=body(req); auto name=field(b,"name",100), phone=field(b,"phone",20); validateProfile(name,phone);
+                std::string address;const std::string* newAddress=nullptr;
+                if(auto* value=b.if_contains("address")) {
+                    if(!value->is_string())throw std::invalid_argument("Invalid address");
+                    address=std::string(value->as_string());
+                    if(address.size()>750||address.find('\0')!=std::string::npos)throw std::invalid_argument("Invalid address");
+                    newAddress=&address;
+                }
                 const auto oldName=u->name, oldPhone=u->phone, email=u->email;
                 Auth auth; auth.login(*u); std::string message;
                 if(!service.updateProfile(auth,name,phone,message)) return error(http::status::bad_request,message);
-                try { store.updateProfile(email,name,phone); }
+                try { store.updateWithAddress(*auth.user(),newAddress); }
                 catch (...) { repo.updateUser(email,oldName,oldPhone); throw; }
-                return reply(req,http::status::ok,publicUser(*auth.user()));
+                return reply(req,http::status::ok,profileUser(*auth.user()));
             }
             if(path=="/api/account/register" || path=="/api/account/login" || path=="/api/account/logout" || path=="/api/account/me") {
                 auto res=error(http::status::method_not_allowed,"Method not allowed"); res.set(http::field::allow,path=="/api/account/me"?"GET, PATCH":"POST"); return res;

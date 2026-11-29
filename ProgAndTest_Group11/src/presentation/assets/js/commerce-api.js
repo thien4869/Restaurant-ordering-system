@@ -39,7 +39,7 @@
   function error(e) { message.textContent=e.message; message.style.color='#b91c1c'; }
   function appendItems(container,items) {
     for(const i of items) {
-      const row=node('p',i.name+' × '+i.quantity+' — '+money(i.line_total));
+      const row=node('p',i.name+' · '+i.quantity+' × '+money(i.final_price)+' = '+money(i.line_total));
       container.append(row);
     }
   }

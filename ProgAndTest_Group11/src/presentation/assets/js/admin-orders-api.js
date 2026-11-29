@@ -84,7 +84,7 @@
       if(o.note)card.append(node('p','Note: '+o.note));
       if(o.updated_at)card.append(node('p','Updated: '+date(o.updated_at)));
       if(o.canceled_at)card.append(node('p','Canceled: '+date(o.canceled_at)));
-      const items=node('div',undefined,'live-item-list');items.append(node('h3','Ordered dishes'));for(const i of o.items)items.append(node('p',i.name+' × '+i.quantity+' — '+money(i.line_total)));card.append(items);
+      const items=node('div',undefined,'live-item-list');items.append(node('h3','Ordered dishes'));for(const i of o.items)items.append(node('p',i.name+' · '+i.quantity+' × '+money(i.final_price)+' = '+money(i.line_total)));card.append(items);
       card.append(node('p','Subtotal: '+money(o.subtotal)),node('p','Shipping: '+money(o.shipping_fee)),node('h2','Total: '+money(o.total_amount)),message);
       message.textContent='';
       const next=transitions[o.status]||[];

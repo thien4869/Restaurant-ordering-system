@@ -49,6 +49,26 @@ public:
         check(sqlite3_exec(db.get(),
             "CREATE TABLE IF NOT EXISTS api_deleted_accounts(user_id INTEGER PRIMARY KEY REFERENCES api_accounts(id),admin_id INTEGER NOT NULL REFERENCES api_accounts(id),deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
             nullptr,nullptr,nullptr));
+        check(sqlite3_exec(db.get(),"CREATE TABLE IF NOT EXISTS api_profile_addresses(user_id INTEGER PRIMARY KEY REFERENCES api_accounts(id),address TEXT NOT NULL)",nullptr,nullptr,nullptr));
+    }
+    std::string address(int id) const {
+        auto stmt=prepare("SELECT address FROM api_profile_addresses WHERE user_id=?");
+        check(sqlite3_bind_int(stmt.get(),1,id));
+        int rc=sqlite3_step(stmt.get());
+        if(rc==SQLITE_DONE) return {};
+        if(rc!=SQLITE_ROW) throw std::runtime_error("Address read failed");
+        return column(stmt.get(),0);
+    }
+    void updateWithAddress(const User& u,const std::string* address) const {
+        check(sqlite3_exec(db.get(),"BEGIN IMMEDIATE",nullptr,nullptr,nullptr));
+        try {
+            updateProfile(u.email,u.name,u.phone);
+            if(address) {
+                auto stmt=prepare("INSERT INTO api_profile_addresses(user_id,address) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET address=excluded.address");
+                check(sqlite3_bind_int(stmt.get(),1,u.id));bind(stmt.get(),2,*address);write(stmt.get());
+            }
+            check(sqlite3_exec(db.get(),"COMMIT",nullptr,nullptr,nullptr));
+        }catch(...) {sqlite3_exec(db.get(),"ROLLBACK",nullptr,nullptr,nullptr);throw;}
     }
     bool deleted(int id) const {
         auto s=prepare("SELECT 1 FROM api_deleted_accounts WHERE user_id=?");
