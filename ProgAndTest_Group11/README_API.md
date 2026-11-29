@@ -34,7 +34,7 @@ Optional admin bootstrap: set NUTRIBITE_ADMIN_PASSWORD to a strong 12-128 byte p
 - GET /api/menu/MN06 (increments views)
 - POST /api/account/register (name, email, phone, password, confirm; customer only)
 - POST /api/account/login (email, password, role: customer or admin)
-- GET /api/account/me and PATCH /api/account/me (customer name and phone)
+- GET /api/account/me and PATCH /api/account/me (customer name, phone and optional delivery address)
 - POST /api/account/logout
 
 Account me/logout require Authorization: Bearer <token>. JSON request bodies use application/json. Unknown Menu query parameters are rejected.
@@ -59,7 +59,7 @@ Sign in with the persisted administrator account (admin@demo.com, password chose
 
 ## TV5 admin user management
 
-The live Users page uses UserAdminService for list/search/update, with 10 active accounts per page. GET /api/admin/users?q=...&page=1, GET/PATCH/DELETE /api/admin/users/{numeric_id} require administrator role. PATCH accepts name and phone only; administrator records are read-only/protected. DELETE deliberately performs logical deletion: api_deleted_accounts records the actor and time, revokes existing sessions, blocks login and hides the account from the active list. Its email remains reserved, and original orders, cart rows and identity are retained for consistency. No reactivation or physical erasure endpoint is provided. Password hashes and tokens are never exposed in the user list. The original TV5 in-memory delete function remains unchanged; persistence requires the different delete policy. Commerce smoke now verifies authorization, search, pagination, edit, restart, deletion, and preservation of admin order history.
+The live Users page uses UserAdminService for list/search/update, with 10 active accounts per page. GET /api/admin/users?q=...&page=1, POST /api/admin/users (create customer only), GET/PATCH/DELETE /api/admin/users/{numeric_id} require administrator role. PATCH accepts name and phone only; administrator records are read-only/protected. DELETE deliberately performs logical deletion: api_deleted_accounts records the actor and time, revokes existing sessions, blocks login and hides the account from the active list. Its email remains reserved, and original orders, cart rows and identity are retained for consistency. No reactivation or physical erasure endpoint is provided. Password hashes and tokens are never exposed in the user list. The original TV5 in-memory delete function remains unchanged; persistence requires the different delete policy. Commerce smoke now verifies authorization, search, pagination, edit, restart, deletion, and preservation of admin order history.
 
 ## TV1 live admin dishes
 
@@ -76,3 +76,7 @@ Every allowlisted customer HTML page receives one shared footer from `src/presen
 ### Return to administrator panel
 
 Every live customer page loads `customer-nav-api.js`. It requests `/api/account/me` with the current bearer token and reveals the Admin Panel link only if the server confirms administrator role. It remains hidden for guests, customers, expired sessions and failed requests. The link returns to Manage Orders without signing in again. Admin endpoints keep their existing server-side authorization. Browser role visibility still requires manual UI testing.
+
+## Integration audit and regression testing
+
+See `docs/BUSINESS_QA_REVIEW.md` for the specification gap matrix and test evidence. Run `python tests/run_all_checks.py build-api` (Windows: `py tests/run_all_checks.py build-api`) after building. The runner executes CTest and the three REST API smoke suites, stops on failure and uses temporary databases for the HTTP tests. It does not alter the active restaurant database. Account addresses use a new optional SQLite table without rewriting existing accounts; creating a customer from Admin shares registration validation and never grants admin rights.
