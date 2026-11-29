@@ -67,6 +67,7 @@ def main():
             call("cart/items","POST",{"code":"MN06","quantity":2,"price":1},guest=guest)
             assert call("cart",guest=guest)["subtotal"]==158400
             assert call("cart",guest=other)["total_quantity"]==0
+            call("cart/items","DELETE",{"code":"MN06"},guest=other,expected=404)
             call("checkout","POST",{},guest=guest,expected=401)
             call("cart/merge","POST",guest=guest,expected=401)
             call("cart/merge","POST",token=admin,guest=guest,expected=403)
@@ -165,6 +166,7 @@ def main():
             assert call("admin/dishes/MN06",token=admin)["sold"]==before_sold+4
             call("admin/orders/"+o["order_id"]+"/payment","POST",token=admin,expected=409)
             # A separate cash order, owned by B, keeps A's order assertions intact.
+            b=login("b@example.com")  # Previous sessions expired at restart.
             call("cart/items","POST",{"code":"MN06","quantity":2},b)
             cash=call("checkout","POST",dict(info,delivery="PICKUP"),b,201)
             cash_path="admin/orders/"+cash["order_id"]
@@ -184,6 +186,10 @@ def main():
             assert call("admin/orders/"+online["order_id"],token=admin)["status"]=="COMPLETED"
             assert call(cash_path,token=admin)["payment_status"]=="PAID"
             assert call("admin/dishes/MN06",token=admin)["sold"]==before_sold+6
+            call(cash_path+"/payment","POST",token=admin,expected=409)
+            import sqlite3
+            with sqlite3.connect(db) as connection:
+                assert connection.execute("SELECT COUNT(*) FROM api_cash_payment_log WHERE order_id=?",(cash["order_id"],)).fetchone()[0]==1
             for path in ("manage_orders.html","order_detail.html"):
                 with urlopen(base+"/src/presentation/admin/orders/"+path,timeout=5) as res:
                     html=res.read().decode()
