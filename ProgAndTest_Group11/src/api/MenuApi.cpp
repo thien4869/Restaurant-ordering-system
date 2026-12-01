@@ -237,8 +237,11 @@ int main(int argc,char** argv) {
         nb::CommerceApi commerce(databasePath,service,accounts);
         nb::DishAdminApi dishes(databasePath,accounts);
         int port=argc>2?positive(argv[2]):8080; if(port>65535) throw std::invalid_argument("Invalid port");
-        boost::asio::io_context io; tcp::acceptor acceptor(io,{boost::asio::ip::make_address("127.0.0.1"),static_cast<unsigned short>(port)});
-        std::cout << "Menu API listening on http://127.0.0.1:" << port << std::endl;
+        const char* configuredBind=std::getenv("NUTRIBITE_BIND_ADDRESS");
+        const std::string bindAddress=configuredBind?configuredBind:"127.0.0.1";
+        if(bindAddress!="127.0.0.1" && bindAddress!="0.0.0.0") throw std::invalid_argument("Unsupported bind address");
+        boost::asio::io_context io; tcp::acceptor acceptor(io,{boost::asio::ip::make_address(bindAddress),static_cast<unsigned short>(port)});
+        std::cout << "Menu API listening on http://" << bindAddress << ":" << port << std::endl;
         for(;;) {
             tcp::socket socket(io); acceptor.accept(socket); boost::beast::flat_buffer buffer;
             http::request_parser<http::string_body> parser; parser.body_limit(3*1024*1024); parser.header_limit(8192);

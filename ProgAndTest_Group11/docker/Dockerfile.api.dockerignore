@@ -1,0 +1,23 @@
+# Only send the build inputs to the Docker engine. No local databases or credentials.
+**
+!CMakeLists.txt
+!src/
+!src/**
+!tests/
+!tests/**
+!submissions/
+!submissions/TV1_Menu_Submission.zip
+!submissions/tv3/
+!submissions/tv3/TV3_Account_Submission.zip
+!submissions/tv3/TV3_CPP.zip
+!submissions/tv2/
+!submissions/tv2/source/
+!submissions/tv2/source/**
+**/__pycache__/
+**/*.pyc
+**/*.db
+**/*.db-*
+**/*.db.backup
+**/*.sqlite
+**/*.sqlite3
+**/.env
