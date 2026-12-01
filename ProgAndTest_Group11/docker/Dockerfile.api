@@ -1,6 +1,6 @@
 # Build the integrated C++/SQLite application, not the legacy PHP template.
 FROM ubuntu:24.04 AS build
-RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ libboost1.83-dev libboost-json1.83-dev libsqlite3-dev libssl-dev python3 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ make libboost1.83-dev libboost-json1.83-dev libsqlite3-dev libssl-dev python3 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY CMakeLists.txt ./
 COPY src/ src/
