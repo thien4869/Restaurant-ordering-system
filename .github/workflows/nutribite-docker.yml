@@ -1,0 +1,40 @@
+name: NutriBite Docker smoke
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ProgAndTest_Group11/**'
+      - '.github/workflows/nutribite-docker.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ProgAndTest_Group11
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start Docker API
+        run: |
+          mkdir -p docker-data
+          docker compose -f docker-compose.api.yml up --build -d --wait --wait-timeout 120
+      - name: Check published API and page
+        run: |
+          curl --fail --silent http://127.0.0.1:8081/api/health
+          curl --fail --silent http://127.0.0.1:8081/api/menu | python3 -c 'import json,sys; assert json.load(sys.stdin)["total_items"] == 24'
+          curl --fail --silent -L http://127.0.0.1:8081/ | grep -q NutriBite
+          test -s docker-data/restaurant_menu.db
+      - name: Restart and check persistence
+        run: |
+          docker compose -f docker-compose.api.yml down
+          docker compose -f docker-compose.api.yml up -d --wait --wait-timeout 120
+          curl --fail --silent http://127.0.0.1:8081/api/health
+          test -s docker-data/restaurant_menu.db
+      - name: Logs and cleanup
+        if: always()
+        run: |
+          docker compose -f docker-compose.api.yml logs --no-color
+          docker compose -f docker-compose.api.yml down

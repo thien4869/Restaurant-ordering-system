@@ -1,0 +1,25 @@
+# Build the integrated C++/SQLite application, not the legacy PHP template.
+FROM ubuntu:24.04 AS build
+RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ make libboost1.83-dev libboost-json1.83-dev libsqlite3-dev libssl-dev python3 && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY CMakeLists.txt ./
+COPY src/ src/
+COPY tests/ tests/
+COPY submissions/ submissions/
+ENV PYTHONDONTWRITEBYTECODE=1
+RUN cmake -S . -B build-api -DCMAKE_BUILD_TYPE=Debug -DGROUP11_BUILD_API=ON \
+    && cmake --build build-api --parallel 2 \
+    && python3 tests/run_all_checks.py build-api
+
+FROM ubuntu:24.04 AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends libsqlite3-0 libssl3t64 libstdc++6 curl && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=build /app/build-api/restaurant_api /app/restaurant_api
+COPY --from=build /app/build-api/extracted/tv1/TV1_Menu_Submission/database /app/build-api/extracted/tv1/TV1_Menu_Submission/database
+COPY --from=build /app/src/presentation /app/src/presentation
+RUN mkdir -p /data
+ENV NUTRIBITE_BIND_ADDRESS=0.0.0.0
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=5 CMD curl --fail --silent --max-time 4 http://127.0.0.1:8080/api/health || exit 1
+ENTRYPOINT ["/app/restaurant_api"]
+CMD ["/data/restaurant_menu.db", "8080"]

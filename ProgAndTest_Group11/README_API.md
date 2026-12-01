@@ -88,3 +88,20 @@ Guest cart GET /api/cart and POST/PATCH/DELETE /api/cart/items accept a random 6
 ## Account security and order numbering (new revision)
 
 New order IDs use ORD-YYYYMMDD-NNNN, with the date in UTC+7 and the sequence allocated within the checkout transaction. Old IDs remain readable unchanged; at 9999 orders/day checkout rejects further orders without clearing the cart. Login and password/recovery attempts are limited to five failures per normalized account/operation with a 60-second cooldown, stored in process memory (reset on restart; bounded to 4096 tracked keys). This is local-preview protection, not a distributed rate limiter. POST /api/account/password requires bearer token, current_password, password and confirm; password change invalidates all account sessions and recovery codes. Customers can generate a random single-use offline recovery code via POST /api/account/recovery-code with current_password; only its salted hash is stored. A new code replaces the old one. POST /api/account/recover requires email, recovery_code, password, confirm, and consumes the code on successful password reset. No email/OTP is sent, and an account without a saved code cannot use self-service recovery. Admin recovery is not exposed. The new account and commerce assertions require execution on the current build.
+
+## Docker Desktop (integrated C++/SQLite)
+Use Linux containers and the separate `docker-compose.api.yml`, not the legacy PHP/MySQL `docker-compose.yml`. The image builds C++ and executes the full regression runner. The runtime listens inside the container on port 8080, published to localhost:8081 only. Windows native execution still defaults to loopback. This is a local academic preview, not a public deployment.
+
+From ProgAndTest_Group11 in PowerShell, stop any server writing the original database first:
+```powershell
+New-Item -ItemType Directory -Force docker-data | Out-Null
+if ((Test-Path restaurant_menu.db) -and !(Test-Path docker-data/restaurant_menu.db)) { Copy-Item restaurant_menu.db docker-data/restaurant_menu.db }
+docker compose -f docker-compose.api.yml up --build -d
+docker compose -f docker-compose.api.yml ps
+docker compose -f docker-compose.api.yml logs -f web
+```
+Only copy an offline database after verifying no pending SQLite WAL/journal files; if any exist, use SQLite backup instead of copying the main file alone. The copy retains accounts, orders and uploaded image blobs. Files in src/presentation/assets are copied during image build. A fresh Docker database seeds the menu and has no admin unless NUTRIBITE_ADMIN_PASSWORD is set before first startup. Choose a private local password, never commit it. Existing admin passwords remain unchanged.
+
+Open http://127.0.0.1:8081. Stop with `docker compose -f docker-compose.api.yml down`. Data persists in docker-data/restaurant_menu.db. Never delete docker-data to stop the service; the original Windows restaurant_menu.db is not mounted. Do not use a shared live DB between Windows and Docker. The two copies diverge; no automatic sync.
+
+Check engine availability: `docker version` and `docker compose version`. If a build fails, send the first failing step; do not reset the original database. Docker build and runtime smoke CI are defined separately; actual acceptance on Windows Docker Desktop is still required.

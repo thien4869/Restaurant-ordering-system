@@ -17,3 +17,7 @@
 /build-api/
 /restaurant_menu.db
 /restaurant_menu.db-*
+
+# Local Docker database copy and secrets
+/docker-data/
+/.env
